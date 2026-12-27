@@ -1,16 +1,14 @@
-#[cfg(feature = "ax-std")]
-use std::{println, time::Instant};
-
-#[cfg(feature = "ax-std")]
-use arceos_test_suit::selected_tests;
-#[cfg(feature = "ax-std")]
-use ax_std as _;
 #[cfg(feature = "task-runtime")]
 use {
     ax_std::os::arceos::task::sched::CpuSet, ax_std::os::arceos::task::sched::SchedulePolicy,
     ax_std::os::arceos::task::thread::ThreadId,
     ax_std::os::arceos::task::thread::current::current_thread_id,
     ax_std::os::arceos::task::thread::current::set_current_thread_affinity,
+};
+
+use crate::{
+    platform::{println, time::Instant},
+    selected_tests,
 };
 
 #[cfg(feature = "task-runtime")]
@@ -147,7 +145,7 @@ pub fn run() {
         }
     }
     println!("ArceOS test suite run OK!");
-    if let Some(completion) = arceos_test_suit::suite::BOARD_COMPLETION {
+    if let Some(completion) = crate::suite::BOARD_COMPLETION {
         println!("{completion}");
     }
 }

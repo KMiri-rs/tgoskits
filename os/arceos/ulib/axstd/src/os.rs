@@ -38,6 +38,14 @@ pub mod arceos {
 
 #[cfg(feature = "std-compat")]
 pub mod libc_compat;
+#[cfg(any(feature = "std-compat", all(miri, target_os = "none")))]
+mod memcpy;
+
+// The bare-metal suite exercises the same copy routine without musl startup.
+#[cfg(all(miri, target_os = "none", not(feature = "std-compat")))]
+pub mod libc_compat {
+    pub use super::memcpy::memcpy;
+}
 
 #[cfg(any(feature = "std-compat", all(test, feature = "host-test")))]
 mod futex;

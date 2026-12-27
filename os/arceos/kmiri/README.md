@@ -32,11 +32,39 @@ ArceOS KMiri: application passed
 "$board/test-boot.sh" uaf
 ```
 
+## 运行 TGOSKits 的 Rust 内核用例
+
+在聚合仓库根目录执行。构建 `ax-posix-api` 的绑定还需要可被 bindgen 找到的 libclang。运行脚本仅对本目标设置 Clang 的 RISC-V 三元组、指令集和 ABI。
+
+```bash
+make -C kmiri arceos TEST=list
+make -C kmiri arceos TEST=task-sleep
+make -C kmiri arceos TEST=task-kernel-timer,task-preempt-guard
+make -C kmiri arceos TEST=cpu-capacity ARCEOS_MODE=tree
+make -C kmiri arceos TEST=memtest ARCEOS_MODE=check
+```
+
+`TEST` 接受一个或多个逗号分隔的 ID。每次执行启动一次内核，同批用例按 [suite.toml](../../../test-suit/arceos/rust/suite.toml) 的顺序运行。重复或未支持的 ID 会报错。只有 `check` 做类型检查而不启动。套件默认超时 30 分钟，可用 `BOOT_TIMEOUT` 调整。省略 `TEST` 时保留下文的启动回归，`uaf` 只适用于该回归。
+
+| ID | 单核上执行的检查 |
+| --- | --- |
+| `cpu-capacity` | 核对 HAL 与调度器的 CPU 数量和容量，在绑定的线程中读取拓扑 |
+| `memtest` | 直接调用 ArceOS 的 memcpy，验证对齐、分配失败后的恢复。原用例在单核上跳过并行分配和跨核释放 |
+| `task-affinity` | 八个线程绑定 CPU 0 并多次让出 CPU，单核不执行跨核迁移 |
+| `task-executor` | 嵌套轮询、延迟唤醒、超时取消和线程间唤醒，使用内核互斥锁 |
+| `task-kernel-timer` | 软硬定时器回调、重启、取消和回调执行期间的延迟回收 |
+| `task-preempt-guard` | 验证嵌套抢占保护退出时实时任务的调度时机 |
+| `task-sleep` | 过期、溢出、正常截止时间和相对睡眠 |
+
+内核经 `rust_main → ax_app_entry → main` 调用 [原套件 runner](../../../test-suit/arceos/rust/src/runner.rs)，复用生成的用例表、断言、任务状态恢复和失败处理。脚本要求每个请求的 ID 都有 `ARCEOS_TEST_END ... status=pass`、数量一致、套件及应用都报告成功且正常退出。仅看到 `Primary CPU 0 init OK.` 不能判定测试通过。
+
+QEMU 目标继续使用工具链 `std`。裸机 KMiri 的测试库用 `ax_std` 提供线程、时钟和输出，用 `alloc` 调用内核全局分配器。该路径不覆盖标准库启动、musl 和 pthread 兼容层。验证这些接口仍需运行原生套件。当前不支持整个 `general` 批次、C 组、设备组或 SMP。
+
 ## 启动路径
 
 1. `miri_start` 读取启动表，绑定控制台和 CPU 0，注册中断入口。KMiri 不执行 someboot。板级代码创建可切回的启动上下文，在该栈上直接调用 `ax_runtime::rust_main(0, 0)`。第二个参数为 0 表示没有设备树。
 2. 原始 `modules/axruntime/src/bootstrap.rs` 初始化每 CPU slab、日志、全局堆、调度器、时钟事件、定时器服务和延迟任务服务。板级代码选择 rdrive 的静态平台，运行时执行驱动注册、探测和串口选择。没有串口设备时，`NoSerialDevice` 表示继续使用 HAL 控制台。
-3. 原生构造函数遍历完成后，运行时经 `ax_app_entry` 调用本板的 C ABI `main`。应用断言构造函数已执行一次，核对小对象、跨页扩容、数据保留与释放，再用 ax-task 创建工作线程。工作线程睡眠 2 毫秒，检查实际定时器中断和经过的虚拟时间。主线程等待 join 成功后返回，运行时经 `terminate` 排空输出并关机。
+3. 原生构造函数遍历完成后，运行时经 `ax_app_entry` 调用本板的 C ABI `main`。应用断言构造函数已执行一次。选择套件时进入上述 runner，默认启动回归则核对小对象、跨页扩容、数据保留与释放，再用 ax-task 创建工作线程。工作线程睡眠 2 毫秒，检查实际定时器中断和经过的虚拟时间。主线程等待 join 成功后返回，运行时经 `terminate` 排空输出并关机。
 4. 应用通过标志仅在断言通过后设置。此前 panic 的关机路径返回非零值。新增验证放入应用入口，保留整个运行时初始化和退出路径。
 
 ## 机器契约

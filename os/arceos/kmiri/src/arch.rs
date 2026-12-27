@@ -274,6 +274,7 @@ pub fn enter_runtime() -> ! {
     // SAFETY: BootStack is permanently reserved outside the heap and CPU area.
     unsafe { ax_cpu::context::TaskContext::boot(start, 0x5500000, 0x400000) }
 }
+#[cfg(not(feature = "suite"))]
 pub fn ticks() -> usize {
     TICKS.load(Ordering::Relaxed)
 }

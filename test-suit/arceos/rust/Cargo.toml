@@ -9,7 +9,7 @@ board-cpu-tests = ["task-runtime", "dep:cpu-tests"]
 default = []
 # Every kernel test reaches ax-std through this feature, so it owns the ArceOS
 # baseline instead of relying on axbuild to add it for the selected test case.
-ax-std = ["dep:ax-cpu", "dep:ax-driver", "dep:ax-hal", "dep:ax-std", "ax-std/arceos"]
+ax-std = ["dep:ax-cpu", "dep:ax-driver", "dep:ax-hal", "dep:ax-std"]
 efi = ["ax-std", "ax-std/efi"]
 memtest = ["ax-std", "ax-std/alloc"]
 mem-stage1-transition = ["task-runtime", "ax-std/alloc", "ax-std/ipi", "ax-std/paging"]
@@ -138,7 +138,6 @@ ax-block = { workspace = true, optional = true, features = ["cache"] }
 ax-hal = { workspace = true, optional = true }
 ax-ipi = { workspace = true, optional = true }
 ax-memory-addr.workspace = true
-ax-std = { workspace = true, optional = true, features = ["default"] }
 axbacktrace = { workspace = true, optional = true }
 axfs-ramfs = { workspace = true, optional = true }
 axfs-ng-vfs = { workspace = true, optional = true }
@@ -146,6 +145,13 @@ intel-itco-watchdog = { workspace = true, optional = true }
 libc = { workspace = true, optional = true }
 mmio-api = { workspace = true, optional = true }
 rdif-iommu = { workspace = true, optional = true }
+
+# Only the bare-metal interpreter uses the kernel API without the musl startup.
+[target.'cfg(not(all(miri, target_os = "none")))'.dependencies]
+ax-std = { workspace = true, optional = true, features = ["default", "arceos"] }
+
+[target.'cfg(all(miri, target_os = "none"))'.dependencies]
+ax-std = { workspace = true, optional = true, features = ["alloc"] }
 
 [build-dependencies]
 arceos-test-build = { path = "../build-support" }

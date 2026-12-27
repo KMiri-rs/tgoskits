@@ -27,12 +27,16 @@ extern "C" fn main() {
     assert!(CONSTRUCTED.load(Ordering::Acquire));
     assert!(ax_hal::percpu::this_cpu_is_bsp());
     info!("ArceOS KMiri: application entered");
+    #[cfg(feature = "suite")]
+    arceos_test_suit::run();
+    #[cfg(not(feature = "suite"))]
     smoke_test();
 
     info!("ArceOS KMiri: application passed");
     PASSED.store(true, Ordering::Release);
 }
 
+#[cfg(not(feature = "suite"))]
 fn smoke_test() {
     check_heap();
     let worker = ax_runtime::task::thread::ThreadBuilder::new("kmiri-worker".into())
@@ -49,6 +53,7 @@ fn smoke_test() {
     assert_eq!(worker.join().unwrap(), 0);
 }
 
+#[cfg(not(feature = "suite"))]
 fn check_heap() {
     let heap = ax_alloc::global_allocator();
     let before = heap.usages().get(ax_alloc::UsageKind::RustHeap);

@@ -2,6 +2,8 @@
 
 `arceos-test-suit` 通过真正的 Rust `std` 运行普通功能测试，覆盖标准库到 libc、POSIX 适配层和 ArceOS 的调用链。`suite.toml` 统一登记测试显式启动顺序及按批次登记的测试身份、分类、入口与架构；`build.rs` 生成目标函数表，`src/runner.rs` 负责逐项执行、恢复运行器的调度状态和汇总结果，`src/main.rs` 只调用执行器。
 
+独立的 [KMiri 裸机入口](../../../os/arceos/kmiri/README.md) 也可在 ArceOS 启动后执行部分单核用例。该入口复用下述注册表和执行器，线程、时间与控制台直接走内核 API。它不验证下面的 Rust 标准库和 POSIX 兼容链路。
+
 ## 1. 接口边界
 
 接口选择取决于测试要证明的行为。普通功能优先使用标准库；只有标准库无法表达的 Linux ABI 或内核能力才使用更低层入口。

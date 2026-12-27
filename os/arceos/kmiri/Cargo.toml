@@ -17,6 +17,15 @@ cpu-local = { path = "../../../components/cpu-local" }
 ax-log = { path = "../modules/axlog" }
 ax-alloc = { path = "../../../memory/ax-alloc", features = ["kmiri-up"] }
 ax-plat = { path = "../../../platforms/ax-plat" }
+arceos-test-suit = { path = "../../../test-suit/arceos/rust", optional = true }
 
 [features]
 check-uaf = []
+suite = ["dep:arceos-test-suit"]
+task-sleep = ["suite", "arceos-test-suit/task-sleep"]
+task-kernel-timer = ["suite", "arceos-test-suit/task-kernel-timer"]
+task-preempt-guard = ["suite", "arceos-test-suit/task-preempt-guard"]
+cpu-capacity = ["suite", "arceos-test-suit/cpu-capacity"]
+memtest = ["suite", "arceos-test-suit/memtest"]
+task-affinity = ["suite", "arceos-test-suit/task-affinity"]
+task-executor = ["suite", "arceos-test-suit/task-executor"]

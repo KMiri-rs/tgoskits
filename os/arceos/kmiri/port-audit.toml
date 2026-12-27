@@ -7,6 +7,7 @@ groups = [
   [["os/arceos/kmiri/src/arch.rs", "components/axcpu/src/context/kmiri.rs", "components/axcpu/src/interrupt/kmiri.rs", "components/cpu-local/src/register/kmiri.rs", "components/percpu/percpu/src/kmiri.rs", "memory/ax-alloc/src/buddy_slab/kmiri.rs"], "arch"],
   ["os/arceos/kmiri/*", "entry"],
   ["*Cargo.toml", "build"],
+  ["test-suit/arceos/rust/src/*", "tests"],
 ]
 
 [[rule]]
@@ -96,6 +97,18 @@ why = "从原始头指针恢复外层对象，避免越过字段借用边界。"
 kernel = "arceos"
 path = "components/axcpu/src/arch/riscv64/asm.rs"
 why = "将状态寄存器导入从其余原生寄存器中拆出，单独按目标选择。"
+
+[[rule]]
+kernel = "arceos"
+path = "os/arceos/ulib/axstd/src/os.rs"
+class = "switch"
+id = "libc-copy"
+why = "裸机测试仅导出与原生 libc 共用的 memcpy，不引入 musl 启动。"
+
+[[plain]]
+kernel = "arceos"
+path = ["os/arceos/ulib/axstd/src/os/libc_compat.rs", "os/arceos/ulib/axstd/src/os/memcpy.rs"]
+why = "提取同一份 memcpy 实现供裸机和原生套件调用，保留原有 C ABI 及导出名。"
 
 [[plain]]
 kernel = "arceos"
