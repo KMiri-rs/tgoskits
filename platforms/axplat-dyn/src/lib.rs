@@ -16,7 +16,13 @@ extern crate ax_plat;
 #[macro_use]
 extern crate log;
 
+#[cfg_attr(
+    all(miri, target_os = "none", target_arch = "riscv64"),
+    path = "kmiri_boot.rs"
+)]
 mod boot;
+#[cfg(all(miri, target_os = "none", target_arch = "riscv64"))]
+pub use boot::install_boot_record;
 #[cfg(not(all(miri, target_os = "none", target_arch = "riscv64")))]
 mod console;
 #[cfg(not(all(miri, target_os = "none", target_arch = "riscv64")))]
