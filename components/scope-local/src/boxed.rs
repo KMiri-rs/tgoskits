@@ -14,19 +14,6 @@ fn layout(body: Layout) -> (Layout, usize) {
         .unwrap_or_else(|_| handle_alloc_error(body))
 }
 
-impl Header {
-    #[inline]
-    fn body(&self) -> NonNull<()> {
-        let (_, offset) = layout(self.item.layout);
-        unsafe {
-            // FIXME: `NonNull::from_ref` is not stable yet
-            NonNull::new_unchecked(self as *const Self as *mut Self)
-                .cast::<()>()
-                .byte_add(offset)
-        }
-    }
-}
-
 pub(crate) struct ItemBox {
     ptr: NonNull<Header>,
 }
@@ -56,6 +43,14 @@ impl ItemBox {
         Self {
             ptr: allocation.commit().cast(),
         }
+    }
+
+    #[inline]
+    fn body(&self) -> NonNull<()> {
+        let (_, offset) = layout(self.header().item.layout);
+        // SAFETY: new allocated both parts together. Keep the allocation's
+        // provenance, since a borrow of Header covers only its own bytes.
+        unsafe { self.ptr.cast().byte_add(offset) }
     }
 
     #[inline]
@@ -94,14 +89,14 @@ impl Drop for Allocation {
 impl<T> AsRef<T> for ItemBox {
     #[inline]
     fn as_ref(&self) -> &T {
-        unsafe { self.header().body().cast().as_ref() }
+        unsafe { self.body().cast().as_ref() }
     }
 }
 
 impl<T> AsMut<T> for ItemBox {
     #[inline]
     fn as_mut(&mut self) -> &mut T {
-        unsafe { self.header().body().cast().as_mut() }
+        unsafe { self.body().cast().as_mut() }
     }
 }
 
@@ -119,6 +114,25 @@ impl Drop for ItemBox {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn payload_access_keeps_allocation_provenance() {
+        #[repr(align(64))]
+        struct Payload(u64);
+
+        // SAFETY: the descriptor and both accesses use the same payload type.
+        static ITEM: Item = unsafe {
+            Item::new::<Payload>(
+                |p| p.cast().write(Payload(7)),
+                |p| p.cast::<Payload>().drop_in_place(),
+            )
+        };
+        let mut slot = ItemBox::new(&ITEM);
+        let value: &mut Payload = slot.as_mut();
+        value.0 += 1;
+        let value: &Payload = slot.as_ref();
+        assert_eq!(value.0, 8);
+    }
 
     fn boxed_layout_rules_hold_for_test() -> bool {
         // layout: valid layouts succeed
