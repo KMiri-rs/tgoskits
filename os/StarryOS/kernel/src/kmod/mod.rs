@@ -331,6 +331,10 @@ impl lwprintf_rs::CustomOutPut for StdOut {
 /// Initialize the LKM subsystem. Must be called at kernel start, before
 /// any `sys_init_module(2)` arrives.
 pub fn init_kmod() {
+    // Native modules and their C varargs formatter cannot run in MIR.
+    if cfg!(all(miri, target_os = "none", target_arch = "riscv64")) {
+        return;
+    }
     lwprintf_rs::lwprintf_init::<StdOut>();
     ax_println!("kmod subsystem initialized");
 }

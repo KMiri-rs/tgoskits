@@ -71,3 +71,6 @@ tokio = { workspace = true, features = ["full"] }
 [package.metadata.vendor-filter]
 all-features = true
 platforms = ["riscv64gc-unknown-none-elf", "loongarch64-unknown-none-softfloat"]
+
+[target.'cfg(all(miri, target_os = "none", target_arch = "riscv64"))'.dependencies]
+arceos-kmiri = { path = "../../arceos/kmiri", features = ["smp"] }

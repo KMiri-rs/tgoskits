@@ -453,6 +453,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "arceos-kmiri"
+version = "0.1.0"
+dependencies = [
+ "ax-alloc",
+ "ax-cpu",
+ "ax-ctor-bare",
+ "ax-hal",
+ "ax-log",
+ "ax-percpu",
+ "ax-plat",
+ "ax-runtime",
+ "cpu-local",
+ "rdrive",
+]
+
+[[package]]
 name = "arceos-pci-memory-test"
 version = "0.1.0"
 dependencies = [
@@ -8792,6 +8808,7 @@ name = "starryos"
 version = "0.5.39"
 dependencies = [
  "anyhow",
+ "arceos-kmiri",
  "ax-driver",
  "ax-fs-ng",
  "ax-hal",
