@@ -243,10 +243,7 @@ impl PickedThread {
     }
 
     pub(crate) fn policy(&self) -> SchedulePolicy {
-        match self {
-            Self::Owned(thread) => thread.active.policy(),
-            Self::Linked(thread) => thread.thread().active.policy(),
-        }
+        *self.policy_ref()
     }
 
     pub(crate) fn policy_ref(&self) -> &SchedulePolicy {

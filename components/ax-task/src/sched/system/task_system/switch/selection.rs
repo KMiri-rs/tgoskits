@@ -124,11 +124,6 @@ impl TaskSystem {
     ) -> OwnerNext {
         transaction.set_next_task(&queued);
         let next_policy = queued.policy();
-        // SAFETY: selection transfers the boxed active record into rq current
-        // or retains its linked node through the context-switch tail.
-        let next_policy_ref =
-            unsafe { SchedulerPolicyRef::from_scheduler_owned(queued.policy_ref()) };
-
         // Linux set_next_task_{rt,dl} queues its class push callback after the
         // preempted task has become pushable in the same rq transaction.
         if let Some(class) = super::balance::push_class_for_policy(next_policy)
@@ -161,13 +156,17 @@ impl TaskSystem {
                 linked.id
             }
         };
-        let current = transaction.current_core_ref().unwrap_or_else(|| {
+        let current = transaction.current().unwrap_or_else(|| {
             task_runtime::fatal_invariant(0x5343_1113, thread.as_u64() as usize)
         });
+        // SAFETY: capture the policy only after moving the owned record
+        // into its final location. The rq retains it through the switch tail.
+        let next_policy_ref =
+            unsafe { SchedulerPolicyRef::from_scheduler_owned(current.schedule_policy_ref()) };
         // SAFETY: the selected current is now owned by CurrentDispatch for
         // Fair/stop or by its still-linked RT/DL node. Both ownership sources
         // remain live through the incoming switch tail.
-        let core = unsafe { SchedulerThreadRef::from_scheduler_owned(current) };
+        let core = unsafe { SchedulerThreadRef::from_scheduler_owned(current.runtime_core()) };
 
         let urgency = if matches!(next_policy, SchedulePolicy::Deadline(_)) {
             transaction.current_scheduling_urgency().unwrap_or_else(|| {
@@ -265,10 +264,6 @@ impl TaskSystem {
                     task_runtime::fatal_invariant(0x5343_1110, owner.as_u32() as usize)
                 });
             let policy = active.policy();
-            // SAFETY: `set_idle_current` transfers this stable boxed record to
-            // rq current, which retains it through the incoming switch tail.
-            let policy_ref =
-                unsafe { SchedulerPolicyRef::from_scheduler_owned(active.policy_ref()) };
             let urgency = active.entity().scheduling_urgency(policy);
             let placement = core.sched().placement();
             if core.state() != ThreadState::Running
@@ -288,12 +283,16 @@ impl TaskSystem {
                 transaction.clock().task(),
             );
             transaction.set_idle_current(dispatch);
-            let current = transaction.current_core_ref().unwrap_or_else(|| {
+            let current = transaction.current().unwrap_or_else(|| {
                 task_runtime::fatal_invariant(0x5343_1111, thread.as_u64() as usize)
             });
+            // SAFETY: capture the policy only after moving the owned record
+            // into its final location. The rq retains it through the switch tail.
+            let policy_ref =
+                unsafe { SchedulerPolicyRef::from_scheduler_owned(current.schedule_policy_ref()) };
             // SAFETY: `set_idle_current` installed an owned current dispatch;
             // that dispatch retains the Arc through the incoming switch tail.
-            let core = unsafe { SchedulerThreadRef::from_scheduler_owned(current) };
+            let core = unsafe { SchedulerThreadRef::from_scheduler_owned(current.runtime_core()) };
             return OwnerNext {
                 core,
                 policy: policy_ref,
