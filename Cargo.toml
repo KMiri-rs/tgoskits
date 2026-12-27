@@ -149,6 +149,7 @@ members = [
     "os/StarryOS/lkm/*",
 ]
 exclude = [
+    "os/arceos/kmiri",
     "os/StarryOS/lkm/linux-hello",
     "virtualization/test_crates",
 ]

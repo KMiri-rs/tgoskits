@@ -20,6 +20,7 @@ ax-plat = { path = "../../../platforms/ax-plat" }
 arceos-test-suit = { path = "../../../test-suit/arceos/rust", optional = true }
 
 [features]
+smp = ["ax-plat/smp"]
 check-uaf = []
 suite = ["dep:arceos-test-suit"]
 task-sleep = ["suite", "arceos-test-suit/task-sleep"]

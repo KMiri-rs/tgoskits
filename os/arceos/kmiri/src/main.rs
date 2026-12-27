@@ -4,11 +4,9 @@
 extern crate alloc;
 use core::sync::atomic::{AtomicBool, Ordering};
 
+use arceos_kmiri::arch::{self, PASSED};
 use ax_log::info;
 
-mod arch;
-
-static PASSED: AtomicBool = AtomicBool::new(false);
 static CONSTRUCTED: AtomicBool = AtomicBool::new(false);
 #[ax_ctor_bare::register_ctor]
 fn kmiri_constructor() {

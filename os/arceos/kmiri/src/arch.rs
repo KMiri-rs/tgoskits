@@ -11,6 +11,7 @@ unsafe extern "Rust" {
 
 static TX: AtomicPtr<u8> = AtomicPtr::new(core::ptr::null_mut());
 static TICKS: AtomicUsize = AtomicUsize::new(0);
+pub static PASSED: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 struct Board;
 struct Output;
 
@@ -22,6 +23,7 @@ pub unsafe fn boot(record: *const u8) {
     // SAFETY: boot information v1 holds a permanent console pointer at word 12.
     unsafe {
         assert_eq!(words.read(), 1);
+        ax_hal::platform::install_boot_record(record);
         TX.store(words.add(12).cast::<*mut u8>().read(), Ordering::Release);
         assert_eq!(*words.add(2), 1);
         assert_eq!(*words.add(7), 0, "no MMIO devices on this board");
@@ -45,9 +47,13 @@ pub fn shutdown(code: u32) -> ! {
 
 #[impl_plat_interface]
 impl PowerIf for Board {
+    #[cfg(feature = "smp")]
+    fn cpu_boot(_cpu: usize) {
+        unreachable!("single CPU")
+    }
     fn system_off() -> ! {
         // Both the runtime panic path and normal termination power off.
-        shutdown(u32::from(!crate::PASSED.load(Ordering::Acquire)))
+        shutdown(u32::from(!PASSED.load(Ordering::Acquire)))
     }
     fn system_reset() -> ! {
         unimplemented!("board reset")
@@ -68,7 +74,7 @@ impl MemIf for Board {
         addr.as_usize().into()
     }
     fn cpu_shared_memory_model() -> CpuSharedMemoryModel {
-        CpuSharedMemoryModel::Unsupported
+        CpuSharedMemoryModel::Coherent
     }
     fn stage_one_tlb_domain() -> StageOneTlbDomain {
         StageOneTlbDomain::Unavailable
@@ -82,12 +88,12 @@ impl MemIf for Board {
     }
     fn virtual_address_space() -> Result<VirtualAddressSpaceLayout, VirtualAddressSpaceError> {
         VirtualAddressSpaceLayout::try_new(
-            VirtAddrRange::try_from(0..0x1000).unwrap(),
-            VirtAddrRange::try_from(0x1000..0x40000000).unwrap(),
+            VirtAddrRange::try_from(0..0x40_0000_0000).unwrap(),
+            VirtAddrRange::try_from(0xffff_ffc0_0000_0000..0xffff_ffc0_4000_0000).unwrap(),
         )
     }
     fn user_aspace_needs_kernel_mappings() -> bool {
-        unimplemented!("no userspace")
+        false
     }
     fn dcache_range(_op: DCacheOp, _addr: VirtAddr, _size: usize) {
         unimplemented!("no DMA")
@@ -117,7 +123,7 @@ impl TimeIf for Board {
         SchedulerClockStability::Stable
     }
     fn epochoffset_nanos() -> u64 {
-        unimplemented!("no RTC")
+        0
     }
     fn irq_num() -> IrqId {
         IrqId::new(CPU_LOCAL_IRQ_DOMAIN, HwIrq(0))
@@ -140,6 +146,14 @@ impl TimeIf for Board {
 use ax_plat::{console::*, cpu::CpuTopologyIf, init::InitIf, platform::PlatformInfoIf};
 #[impl_plat_interface]
 impl InitIf for Board {
+    #[cfg(feature = "smp")]
+    fn init_early_secondary(_cpu: usize) {
+        unreachable!("single CPU")
+    }
+    #[cfg(feature = "smp")]
+    fn init_later_secondary(_cpu: usize) {
+        unreachable!("single CPU")
+    }
     fn init_early(cpu_id: usize, _arg: usize) {
         // SAFETY: bound CPU, no IRQ or task yet.
         unsafe { time::init_scheduler_clock(cpu_id) }.unwrap();
@@ -217,6 +231,10 @@ fn interrupt(kind: u32, _line: u32) {
 }
 #[impl_plat_interface]
 impl IrqIf for Board {
+    #[cfg(feature = "smp")]
+    fn init_secondary_boot_irqs(_cpu: usize) -> Result<(), IrqError> {
+        Err(IrqError::InvalidCpu)
+    }
     fn prepare(vector: TrapVector) {
         assert_eq!(vector.0, 0)
     }
@@ -228,6 +246,9 @@ impl IrqIf for Board {
         Ok(())
     }
     fn set_enable(irq: IrqId, enabled: bool) -> Result<(), IrqError> {
+        if irq == Self::ipi_irq() {
+            return Ok(());
+        }
         if irq != time::irq_num() {
             return Err(IrqError::InvalidIrq);
         }
@@ -253,7 +274,7 @@ impl IrqIf for Board {
         Err(IrqError::InvalidCpu)
     }
     fn ipi_irq() -> IrqId {
-        unimplemented!("UP board")
+        IrqId::new(CPU_LOCAL_IRQ_DOMAIN, HwIrq(1))
     }
     fn resolve_source(_source: IrqSource) -> Result<IrqId, IrqError> {
         Err(IrqError::InvalidIrq)
@@ -272,9 +293,9 @@ pub fn enter_runtime() -> ! {
         ax_runtime::rust_main(cpu, 0)
     }
     // SAFETY: BootStack is permanently reserved outside the heap and CPU area.
-    unsafe { ax_cpu::context::TaskContext::boot(start, 0x5500000, 0x400000) }
+    let (base, size) = ax_hal::platform::boot_stack_bounds(0);
+    unsafe { ax_cpu::context::TaskContext::boot(start, base.as_usize() + size, size) }
 }
-#[cfg(not(feature = "suite"))]
 pub fn ticks() -> usize {
     TICKS.load(Ordering::Relaxed)
 }

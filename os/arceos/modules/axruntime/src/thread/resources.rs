@@ -159,7 +159,10 @@ pub(super) fn allocate_runtime_stack(request: StackRequest) -> Result<StackHandl
         return Err(RuntimeStatus::InvalidArgument);
     }
 
-    if request.guard_size == 0 && !cfg!(feature = "vmap-task-stack") {
+    // Interpreter contexts require one contiguous allocation and enforce its bounds.
+    if cfg!(all(miri, target_os = "none", target_arch = "riscv64"))
+        || (request.guard_size == 0 && !cfg!(feature = "vmap-task-stack"))
+    {
         return allocate_heap_stack(request);
     }
 
