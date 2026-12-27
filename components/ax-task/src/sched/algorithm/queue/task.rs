@@ -205,6 +205,13 @@ impl From<&QueuedThread> for LinkedRqTaskRef {
 }
 
 impl LinkedRqTaskRef {
+    /// # Safety
+    /// The pointer must identify a live queued thread until current is
+    /// withdrawn. All accesses must be serialized by the owner rq lock.
+    pub(super) unsafe fn from_link(thread: NonNull<QueuedThread>) -> Self {
+        Self(thread)
+    }
+
     pub(crate) fn thread(&self) -> &QueuedThread {
         // SAFETY: construction and every unlink transition preserve the
         // rq-linked lifetime invariant documented on this type.
