@@ -299,6 +299,14 @@ impl ScopeInner {
 
     fn new() -> Self {
         let layout = Self::layout();
+        // A binary with no retained registrations has no slots to own.
+        // GlobalAlloc requires a non-zero size even for an empty slice.
+        if layout.size() == 0 {
+            return Self {
+                gate: ScopeGate::new(),
+                slots: NonNull::dangling(),
+            };
+        }
         let ptr = NonNull::new(unsafe { alloc(layout) })
             .unwrap_or_else(|| handle_alloc_error(layout))
             .cast();
@@ -384,6 +392,9 @@ impl Drop for ScopeItemLease<'_> {
 
 impl Drop for ScopeInner {
     fn drop(&mut self) {
+        if Self::len() == 0 {
+            return;
+        }
         let ptr = NonNull::slice_from_raw_parts(self.slots, Self::len());
         unsafe {
             ptr.drop_in_place();
