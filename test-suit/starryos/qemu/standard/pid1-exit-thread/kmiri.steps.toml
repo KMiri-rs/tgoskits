@@ -1,0 +1,8 @@
+# test-suit/starryos/qemu/standard/pid1-exit-thread/init/src/main.c
+[[step]]
+nr = 172 # getpid()
+expect = "1"
+
+[[step]]
+nr = 93 # exit(37), not exit_group
+args = ["37"]

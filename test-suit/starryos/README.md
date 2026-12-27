@@ -22,6 +22,15 @@
 
 宿主适配在`scripts/axbuild/src/test/normal/starry`，共用构建/注入/QEMU在`execution`。内核内部axtest仍由`os/StarryOS/kernel`和`cargo xtask ktest`负责，不能用宿主编译或用户态成功替代。
 
+## KMiri 单核入口
+
+在 KMiri 聚合仓库根目录执行 `make -C kmiri starryos TEST=pid1-fault` 或
+`make -C kmiri starryos TEST=pid1-exit-thread`。两个独立用例分别启动
+StarryOS，加载本目录的 C 程序生成的 ELF。进入用户态后，KMiri 按同目录的
+`kmiri.steps.toml` 发出系统调用和内存访问，原始 RISC-V 指令与 libc 不在解释范围内。
+判定沿用 `qemu-riscv64.toml`，另检查内核启动、PID 和用户态事件。
+详见[板级说明](../../os/StarryOS/kmiri/README.md)。
+
 ## 发现与选择
 
 宿主寻找目标匹配的`build-<target>.toml`作为构建包装，再发现其运行`qemu-<arch>.toml`。`qemu/`总容器不放build文件；具体包装拥有构建配置。板测按`board-<selector>.toml`发现并解析最近构建配置。`.disabled`不自动执行。

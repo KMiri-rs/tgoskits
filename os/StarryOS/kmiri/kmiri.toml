@@ -1,0 +1,84 @@
+cmdline = "quiet rdinit=/init"
+page_table = false
+total_mem_size = 0x40000000
+stack_mem_size = 0x400000
+
+[clock]
+nanos_per_basic_block = 1
+
+[smp]
+num_cpus = 1
+
+[[pool]]
+name = "Ram"
+base_addr = 0x2000000
+size = 0x2000000
+
+[[kalloc]]
+name = "CpuArea"
+base_addr = 0x5000000
+size = 0x100000
+align = 0x1000
+
+[layout]
+_stext = 0x1000
+_etext = 0x1000000
+__PERCPU_TEMPLATE_ALIGN_START = 0x1000
+__PERCPU_TEMPLATE_ALIGN_END = 0x1040
+
+[[link_section]]
+name = ".percpu.init"
+start = "__PERCPU_INIT_START"
+end = "__PERCPU_INIT_END"
+
+[[link_section]]
+name = ".percpu.align"
+start = "__PERCPU_ALIGN_START"
+end = "__PERCPU_ALIGN_END"
+
+[[link_section]]
+name = ".init_array"
+start = "__init_array_start"
+end = "__init_array_end"
+
+[[link_section]]
+name = ".driver.register"
+start = "__sdriver_register"
+end = "__edriver_register"
+
+[[kalloc]]
+name = "BootStack"
+base_addr = 0x5100000
+size = 0x400000
+align = 0x1000
+
+[initrd]
+file = "initrd.cpio"
+
+[[link_section]]
+name = "__static_keys"
+start = "__start___static_keys"
+end = "__stop___static_keys"
+
+[[link_section]]
+name = "__dyndbg"
+start = "__start___dyndbg"
+end = "__stop___dyndbg"
+
+[[link_section]]
+name = ".tracepoint"
+start = "__start_tracepoint"
+end = "__stop_tracepoint"
+
+[[link_section]]
+name = ".kmod_export"
+start = "__start_kmod_export"
+end = "__stop_kmod_export"
+
+[user]
+program = "init.steps.toml"
+
+[[link_section]]
+name = "scope_local"
+start = "__start_scope_local"
+end = "__stop_scope_local"
