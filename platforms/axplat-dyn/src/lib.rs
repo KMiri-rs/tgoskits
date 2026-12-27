@@ -10,29 +10,43 @@ extern crate alloc;
 extern crate ax_driver as _;
 extern crate somehal;
 
-#[macro_use]
+#[cfg_attr(not(all(miri, target_os = "none", target_arch = "riscv64")), macro_use)]
 extern crate ax_plat;
 #[allow(unused_imports)]
 #[macro_use]
 extern crate log;
 
 mod boot;
+#[cfg(not(all(miri, target_os = "none", target_arch = "riscv64")))]
 mod console;
+#[cfg(not(all(miri, target_os = "none", target_arch = "riscv64")))]
 mod cpu;
 /// Device probing and discovery for the dynamic platform.
+#[cfg(not(all(miri, target_os = "none", target_arch = "riscv64")))]
 pub mod drivers;
+#[cfg(not(all(miri, target_os = "none", target_arch = "riscv64")))]
 mod generic_timer;
+#[cfg(not(all(miri, target_os = "none", target_arch = "riscv64")))]
 mod init;
+#[cfg(not(all(miri, target_os = "none", target_arch = "riscv64")))]
 mod irq;
+#[cfg(not(all(miri, target_os = "none", target_arch = "riscv64")))]
 mod mem;
+#[cfg(not(all(miri, target_os = "none", target_arch = "riscv64")))]
 mod platform;
+#[cfg(not(all(miri, target_os = "none", target_arch = "riscv64")))]
 mod power;
 
 pub use boot::{
     Initramfs, InitramfsRange, InitramfsReclaim, boot_entropy, boot_stack_bounds, bootargs,
     initramfs_range, take_initramfs_range,
 };
+#[cfg(not(all(miri, target_os = "none", target_arch = "riscv64")))]
 pub use generic_timer::try_init_epoch_offset;
+#[cfg(all(miri, target_os = "none", target_arch = "riscv64"))]
+pub fn try_init_epoch_offset(_nanos: u64) -> bool {
+    false
+}
 #[doc(hidden)]
 pub use somehal::console::deferred_boot_console_failure;
 pub use somehal::{

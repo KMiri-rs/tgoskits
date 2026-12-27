@@ -16,6 +16,10 @@ pub mod host_test;
 mod initialization;
 mod layout;
 mod region;
+#[cfg(not(all(miri, target_os = "none", target_arch = "riscv64")))]
+mod template;
+#[cfg(all(miri, target_os = "none", target_arch = "riscv64"))]
+#[path = "kmiri.rs"]
 mod template;
 mod value;
 
@@ -43,6 +47,8 @@ pub mod __priv {
     /// Calculates one symbol's offset from the template prefix.
     #[inline(always)]
     pub fn symbol_offset(symbol_address: usize) -> usize {
+        #[cfg(all(miri, target_os = "none", target_arch = "riscv64"))]
+        let symbol_address = crate::template::address(symbol_address);
         let template_base = crate::template_base();
         // Macro-generated symbols and the prefix share the immutable linked
         // template. Descriptor resolution checks this subtraction and the full

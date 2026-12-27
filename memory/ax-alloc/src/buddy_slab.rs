@@ -41,6 +41,9 @@ const PAGE_SIZE: usize = 0x1000;
 #[ax_percpu::def_percpu]
 static PERCPU_SLAB: PercpuSlab<PAGE_SIZE> = PercpuSlab::new_uninit();
 
+#[cfg(all(miri, feature = "kmiri-up", target_os = "none"))]
+mod kmiri;
+
 static SLAB_POOL: SlabPool = SlabPool;
 
 struct PercpuSlab<const PAGE_SIZE: usize = 0x1000> {
@@ -235,11 +238,15 @@ impl GlobalAllocator {
                 .lock_irqsave()
                 .alloc(UsageKind::RustHeap, layout.size());
         }
+        #[cfg(all(miri, feature = "kmiri-up", target_os = "none"))]
+        let result = result.map(|ptr| kmiri::memory_hooks::object_allocated(ptr, layout));
         result
     }
 
     /// Gives back the allocated region to the byte allocator.
     pub fn dealloc(&self, pos: NonNull<u8>, layout: Layout) {
+        #[cfg(all(miri, feature = "kmiri-up", target_os = "none"))]
+        let pos = kmiri::memory_hooks::object_freed(pos, layout);
         {
             let _heap = self.heap_gate.lock_irqsave();
             unsafe { self.inner.dealloc(pos, layout) };

@@ -40,14 +40,19 @@ impl PerCpuInitDescriptor {
     }
 
     fn resolve(self, index: usize, template_base: usize) -> Result<PerCpuInitRecord, PerCpuError> {
-        let offset = self.storage_address.checked_sub(template_base).ok_or(
-            PerCpuError::MalformedInitRecord {
-                index,
-                offset: self.storage_address,
-                size: self.size,
-                alignment: self.alignment,
-            },
-        )?;
+        #[cfg(all(miri, target_os = "none", target_arch = "riscv64"))]
+        let storage_address = crate::template::address(self.storage_address);
+        #[cfg(not(all(miri, target_os = "none", target_arch = "riscv64")))]
+        let storage_address = self.storage_address;
+        let offset =
+            storage_address
+                .checked_sub(template_base)
+                .ok_or(PerCpuError::MalformedInitRecord {
+                    index,
+                    offset: self.storage_address,
+                    size: self.size,
+                    alignment: self.alignment,
+                })?;
         Ok(PerCpuInitRecord {
             offset,
             size: self.size,
@@ -98,6 +103,12 @@ impl PerCpuInitRegistration {
         Self { describe }
     }
 
+    #[cfg(all(miri, target_os = "none", target_arch = "riscv64"))]
+    pub(crate) fn layout(self) -> (usize, usize, usize) {
+        // SAFETY: same permanent macro-generated descriptors as record().
+        let desc = unsafe { (self.describe)() };
+        (desc.storage_address, desc.size, desc.alignment)
+    }
     pub(crate) fn record(
         self,
         index: usize,

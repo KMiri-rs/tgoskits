@@ -1,0 +1,22 @@
+[workspace]
+
+[package]
+name = "arceos-kmiri"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+ax-runtime = { path = "../modules/axruntime" }
+ax-ctor-bare = { path = "../../../components/ctor_bare/ctor_bare" }
+rdrive = { path = "../../../drivers/rdrive" }
+ax-hal = { path = "../modules/axhal" }
+ax-cpu = { path = "../../../components/axcpu" }
+ax-percpu = { path = "../../../components/percpu/percpu" }
+cpu-local = { path = "../../../components/cpu-local" }
+ax-log = { path = "../modules/axlog" }
+ax-alloc = { path = "../../../memory/ax-alloc", features = ["kmiri-up"] }
+ax-plat = { path = "../../../platforms/ax-plat" }
+
+[features]
+check-uaf = []

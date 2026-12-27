@@ -10,6 +10,8 @@ license.workspace = true
 [features]
 default = []
 global-allocator = []
+# Single-CPU KMiri board, selected only under the interpreter.
+kmiri-up = ["buddy-slab"]
 buddy-slab = [
   "dep:ax-crate-interface",
   "dep:buddy-slab-allocator",

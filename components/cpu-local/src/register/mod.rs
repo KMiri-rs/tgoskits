@@ -13,10 +13,18 @@ use crate::{
 mod aarch64;
 #[cfg(feature = "host-test")]
 mod host;
+#[cfg(all(miri, target_os = "none", target_arch = "riscv64"))]
+mod kmiri;
 #[cfg(all(not(feature = "host-test"), target_arch = "loongarch64"))]
 mod loongarch64;
-#[cfg(all(not(feature = "host-test"), target_arch = "riscv64"))]
+#[cfg(all(
+    not(feature = "host-test"),
+    target_arch = "riscv64",
+    not(all(miri, target_os = "none"))
+))]
 mod riscv;
+#[cfg(all(miri, target_os = "none", target_arch = "riscv64"))]
+use kmiri as imp;
 #[cfg(all(not(feature = "host-test"), target_arch = "x86_64"))]
 mod x86_64;
 
@@ -26,7 +34,11 @@ use aarch64 as imp;
 use host as imp;
 #[cfg(all(not(feature = "host-test"), target_arch = "loongarch64"))]
 use loongarch64 as imp;
-#[cfg(all(not(feature = "host-test"), target_arch = "riscv64"))]
+#[cfg(all(
+    not(feature = "host-test"),
+    target_arch = "riscv64",
+    not(all(miri, target_os = "none"))
+))]
 use riscv as imp;
 #[cfg(all(not(feature = "host-test"), target_arch = "x86_64"))]
 use x86_64 as imp;
@@ -177,7 +189,10 @@ pub(crate) unsafe fn commit_current_context(_area: CpuAreaRef, _value: usize) {
         #[cfg(any(not(target_arch = "x86_64"), feature = "host-test"))]
         CurrentContextSource::ArchitectureRegister => {
             core::sync::atomic::compiler_fence(Ordering::Release);
-            #[cfg(feature = "host-test")]
+            #[cfg(any(
+                feature = "host-test",
+                all(miri, target_os = "none", target_arch = "riscv64")
+            ))]
             unsafe {
                 imp::write_current_context(_value)
             };

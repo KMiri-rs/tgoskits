@@ -7,7 +7,11 @@
 /// boot protocol. The current implementation falls back to FDT
 /// `/chosen/bootargs`.
 pub fn bootargs() -> Option<&'static str> {
-    #[cfg(not(any(test, feature = "host-test")))]
+    #[cfg(not(any(
+        test,
+        feature = "host-test",
+        all(miri, target_os = "none", target_arch = "riscv64")
+    )))]
     if let Some(bootargs) = axplat_dyn::bootargs() {
         return Some(bootargs);
     }

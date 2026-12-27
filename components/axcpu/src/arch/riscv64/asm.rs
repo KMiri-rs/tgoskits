@@ -1,13 +1,17 @@
 //! Wrapper functions for assembly instructions.
 
 use ax_memory_addr::{PhysAddr, VirtAddr};
+#[cfg(not(all(miri, target_os = "none")))]
+use riscv::register::sstatus;
 use riscv::{
     asm,
-    register::{satp, sstatus, stvec},
+    register::{satp, stvec},
 };
 
 #[cfg(kernel_tls)]
 use crate::KernelTlsBase;
+#[cfg(all(miri, target_os = "none"))]
+pub use crate::interrupt::{disable_irqs, enable_irqs};
 #[cfg(feature = "uspace")]
 use crate::mmu::HardwareAddressSpace;
 
@@ -87,18 +91,21 @@ pub unsafe fn install_user_address_space(address_space: HardwareAddressSpace) {
 
 /// Allows the current CPU to respond to interrupts.
 #[inline]
+#[cfg(not(all(miri, target_os = "none")))]
 pub fn enable_irqs() {
     unsafe { sstatus::set_sie() }
 }
 
 /// Makes the current CPU to ignore interrupts.
 #[inline]
+#[cfg(not(all(miri, target_os = "none")))]
 pub fn disable_irqs() {
     unsafe { sstatus::clear_sie() }
 }
 
 /// Returns whether the current CPU is allowed to respond to interrupts.
 #[inline]
+#[cfg(not(all(miri, target_os = "none")))]
 pub fn irqs_enabled() -> bool {
     sstatus::read().sie()
 }
@@ -107,6 +114,7 @@ pub fn irqs_enabled() -> bool {
 ///
 /// It must be called with interrupts enabled, otherwise it will never return.
 #[inline]
+#[cfg(not(all(miri, target_os = "none")))]
 pub fn wait_for_irqs() {
     riscv::asm::wfi()
 }
@@ -117,6 +125,7 @@ pub fn wait_for_irqs() {
 /// of global `SIE`. Keeping `SIE` clear through `WFI` closes the scheduler
 /// wake-loss window. The function returns with local IRQs enabled.
 #[inline]
+#[cfg(not(all(miri, target_os = "none")))]
 pub fn wait_for_irqs_disabled() {
     debug_assert!(!irqs_enabled());
     riscv::asm::wfi();
@@ -125,6 +134,7 @@ pub fn wait_for_irqs_disabled() {
 
 /// Halt the current CPU.
 #[inline]
+#[cfg(not(all(miri, target_os = "none")))]
 pub fn halt() {
     disable_irqs();
     riscv::asm::wfi() // should never return
