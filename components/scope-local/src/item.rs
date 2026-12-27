@@ -12,6 +12,9 @@ use crate::scope::{ActiveScope, Scope, ScopeCellReadGuard, ScopeCellWriteGuard, 
 
 #[doc(hidden)]
 pub struct Item {
+    // The descriptor may also be reached through a relocation in LocalItem.
+    // Both copies must refer to the same unique, non-zero-sized static.
+    key: &'static u8,
     pub(crate) layout: Layout,
     pub(crate) init: fn(NonNull<()>),
     pub(crate) drop: fn(NonNull<()>),
@@ -27,9 +30,10 @@ impl Deref for Registry {
             static __start_scope_local: Item;
             static __stop_scope_local: Item;
         }
-        let start = addr_of!(__start_scope_local) as usize;
-        let len = (addr_of!(__stop_scope_local) as usize - start) / core::mem::size_of::<Item>();
-        unsafe { core::slice::from_raw_parts(start as *const Item, len) }
+        let start = addr_of!(__start_scope_local);
+        let len =
+            (addr_of!(__stop_scope_local).addr() - start.addr()) / core::mem::size_of::<Item>();
+        unsafe { core::slice::from_raw_parts(start, len) }
     }
 }
 
@@ -38,15 +42,18 @@ impl Item {
     ///
     /// # Safety
     ///
+    /// `key` must be unique to this registration.
     /// `init` must initialize exactly one valid `T` at the supplied aligned
     /// address, and `drop` must drop exactly that value without deallocating
     /// its storage. The descriptor must only be paired with `LocalItem<T>`.
     #[doc(hidden)]
     pub const unsafe fn new<T: Send + Sync + 'static>(
+        key: &'static u8,
         init: fn(NonNull<()>),
         drop: fn(NonNull<()>),
     ) -> Self {
         Self {
+            key,
             layout: Layout::new::<T>(),
             init,
             drop,
@@ -55,7 +62,25 @@ impl Item {
 
     #[inline]
     pub(crate) fn index(&'static self) -> usize {
-        unsafe { (self as *const Item).offset_from_unsigned(Registry.as_ptr()) }
+        let registry = &*Registry;
+        // Separately declared statics need not have the provenance of the
+        // linker array. Use addresses only for a checked candidate index.
+        if let Some(offset) = core::ptr::from_ref(self)
+            .addr()
+            .checked_sub(registry.as_ptr().addr())
+        {
+            let index = offset / core::mem::size_of::<Item>();
+            if registry
+                .get(index)
+                .is_some_and(|item| core::ptr::eq(item.key, self.key))
+            {
+                return index;
+            }
+        }
+        registry
+            .iter()
+            .position(|item| core::ptr::eq(item.key, self.key))
+            .expect("scope-local descriptor missing from registry")
     }
 }
 
@@ -273,9 +298,11 @@ macro_rules! scope_local {
         $(
             $(#[$attr])*
             $vis static $name: $crate::LocalItem<$ty> = {
+                static KEY: u8 = 0;
+                #[used]
                 #[unsafe(link_section = "scope_local")]
                 static ITEM: $crate::Item = unsafe {
-                    $crate::Item::new::<$ty>(|ptr| {
+                    $crate::Item::new::<$ty>(&KEY, |ptr| {
                         let val: $ty = $default;
                         ptr.cast().write(val)
                     }, |ptr| {
@@ -286,5 +313,23 @@ macro_rules! scope_local {
                 unsafe { $crate::LocalItem::new(&ITEM) }
             };
         )+
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::Scope;
+
+    crate::scope_local! {
+        static FIRST: usize = 42;
+        static SECOND: usize = 42;
+    }
+
+    #[test]
+    fn registry_distinguishes_same_type() {
+        let mut scope = Scope::new();
+        *FIRST.scope_mut(&mut scope) = 7;
+        assert_eq!(*SECOND.scope_mut(&mut scope), 42);
+        assert_eq!(*FIRST.scope_mut(&mut scope), 7);
     }
 }

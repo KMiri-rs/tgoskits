@@ -121,8 +121,10 @@ mod tests {
         struct Payload(u64);
 
         // SAFETY: the descriptor and both accesses use the same payload type.
+        static KEY: u8 = 0;
         static ITEM: Item = unsafe {
             Item::new::<Payload>(
+                &KEY,
                 |p| p.cast().write(Payload(7)),
                 |p| p.cast::<Payload>().drop_in_place(),
             )
