@@ -3,16 +3,20 @@
 use ax_memory_addr::{PhysAddr, VirtAddr};
 #[cfg(not(all(miri, target_os = "none")))]
 use riscv::register::sstatus;
-use riscv::{
-    asm,
-    register::{satp, stvec},
-};
+use riscv::register::stvec;
+#[cfg(not(all(miri, target_os = "none")))]
+use riscv::{asm, register::satp};
+#[cfg(all(miri, target_os = "none"))]
+mod kmiri;
+#[cfg(all(miri, target_os = "none"))]
+pub use kmiri::*;
 
 #[cfg(kernel_tls)]
 use crate::KernelTlsBase;
 #[cfg(all(miri, target_os = "none"))]
 pub use crate::interrupt::{disable_irqs, enable_irqs};
 #[cfg(feature = "uspace")]
+#[cfg(not(all(miri, target_os = "none")))]
 use crate::mmu::HardwareAddressSpace;
 
 /// Probes the implemented SATP ASID width and returns its capacity, including
@@ -21,6 +25,7 @@ use crate::mmu::HardwareAddressSpace;
 /// The write/readback probe is restored immediately
 /// and followed by a complete fence because probing itself can create tagged
 /// TLB state.
+#[cfg(not(all(miri, target_os = "none")))]
 pub fn address_space_tag_capacity() -> u32 {
     let irq = crate::interrupt::irqs_enabled();
     crate::interrupt::disable_irqs();
@@ -42,6 +47,7 @@ pub fn address_space_tag_capacity() -> u32 {
 }
 
 #[cfg(feature = "uspace")]
+#[cfg(not(all(miri, target_os = "none")))]
 fn flush_tlb_asid(asid: u16) {
     // A literal x0 in rs1 means every address; the register in rs2 selects one
     // ASID. Passing numeric zero through the generic wrapper would select ASID
@@ -66,6 +72,7 @@ fn flush_tlb_asid(asid: u16) {
 /// The caller must own the current CPU with interrupts disabled and the root
 /// must remain alive for the complete activation lease.
 #[cfg(feature = "uspace")]
+#[cfg(not(all(miri, target_os = "none")))]
 pub unsafe fn install_user_address_space(address_space: HardwareAddressSpace) {
     // The allocator issues `Tagged` only after the BSP SATP write/readback
     // probe passes Linux's ASID-count threshold. RISC-V requires secondary
@@ -147,6 +154,7 @@ pub fn halt() {
 ///
 /// Returns the physical address of the page table root.
 #[inline]
+#[cfg(not(all(miri, target_os = "none")))]
 pub fn read_user_page_table() -> PhysAddr {
     pa!(satp::read().ppn() << 12)
 }
@@ -174,6 +182,7 @@ pub fn read_kernel_page_table() -> PhysAddr {
 ///
 /// This function is unsafe as it changes the virtual memory address space.
 #[inline]
+#[cfg(not(all(miri, target_os = "none")))]
 pub unsafe fn write_user_page_table(root_paddr: PhysAddr) {
     let mode = satp::read().mode();
     unsafe { satp::set(mode, 0, root_paddr.as_usize() >> 12) };
@@ -197,6 +206,7 @@ pub unsafe fn write_kernel_page_table(root_paddr: PhysAddr) {
 
 /// Flushes the entire instruction cache.
 #[inline]
+#[cfg(not(all(miri, target_os = "none")))]
 pub fn flush_icache_all() {
     riscv::asm::fence_i();
 }
@@ -206,6 +216,7 @@ pub fn flush_icache_all() {
 /// If `vaddr` is [`None`], flushes the entire TLB. Otherwise, flushes the TLB
 /// entry that maps the given virtual address.
 #[inline]
+#[cfg(not(all(miri, target_os = "none")))]
 pub fn flush_tlb(vaddr: Option<VirtAddr>) {
     if let Some(vaddr) = vaddr {
         // A literal x0 in rs2 invalidates this address for every ASID.

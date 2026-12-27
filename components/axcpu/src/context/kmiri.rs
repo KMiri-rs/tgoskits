@@ -3,6 +3,7 @@ use core::sync::atomic::{AtomicUsize, Ordering};
 
 use super::{KernelTlsBase, TaskAnchor};
 use crate::TaskLocalState;
+static CURRENT: AtomicUsize = AtomicUsize::new(usize::MAX);
 static BOOT: AtomicUsize = AtomicUsize::new(usize::MAX);
 
 unsafe extern "Rust" {
@@ -13,10 +14,17 @@ unsafe extern "Rust" {
 /// Saved task identity; the interpreter retains the execution frames.
 #[derive(Debug, Default)]
 pub struct TaskContext {
+    /// User FP state stored by the runtime across interpreter contexts.
+    #[cfg(feature = "fp-simd")]
+    pub fp_state: crate::registers::FpState,
     id: usize,
     local: TaskLocalState,
 }
 impl TaskContext {
+    #[cfg(feature = "uspace")]
+    pub(crate) fn current_id() -> usize {
+        CURRENT.load(Ordering::Acquire)
+    }
     /// No synthetic stack frame is required.
     pub const INITIAL_STACK_SIZE: usize = 0;
     /// Install a resumable bootstrap task. The interpreter entry itself
@@ -81,6 +89,7 @@ impl TaskContext {
     /// # Safety
     /// The scheduler must own the switch and retain both stacks.
     pub unsafe fn resume(id: usize) {
+        CURRENT.store(id, Ordering::Release);
         unsafe { kern_miri_context_switch(id) }
     }
 }
