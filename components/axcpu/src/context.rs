@@ -1,7 +1,13 @@
 //! Machine context for the current CPU architecture.
 
 #[cfg(feature = "context")]
+#[cfg(not(all(miri, target_os = "none", target_arch = "riscv64")))]
 pub use crate::arch::current::context::TaskContext;
+#[cfg(all(feature = "context", miri, target_os = "none", target_arch = "riscv64"))]
+mod kmiri;
+#[cfg(all(feature = "context", miri, target_os = "none", target_arch = "riscv64"))]
+pub use kmiri::TaskContext;
+
 pub use crate::arch::current::{context::TrapFrame as UserRegisters, trap::KernelTrapFrame};
 
 /// Opaque task address installed in the architecture's current-task register.
