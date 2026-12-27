@@ -26,12 +26,63 @@ pub(super) struct RoundRobinTick {
     pub(super) request_reschedule: bool,
 }
 
+/// Own a node while its address is also held by queue keys and backlinks.
+/// Moving a Box would reassert uniqueness and invalidate those pointers.
+/// The queue lock serializes all dereferences, including through the keys.
+/// Project raw writes to individual link fields so they do not invalidate
+/// the current dispatch's reference to the adjacent thread field.
+#[derive(Debug)]
+struct Linked<T>(NonNull<T>);
+
+impl<T> Linked<T> {
+    fn new(node: Box<T>) -> Self {
+        Self(NonNull::new(Box::into_raw(node)).unwrap())
+    }
+
+    fn into_box(self) -> Box<T> {
+        let pointer = core::mem::ManuallyDrop::new(self).0;
+        // SAFETY: the caller has detached this link. Transfer ownership once.
+        unsafe { Box::from_raw(pointer.as_ptr()) }
+    }
+}
+
+impl Linked<RealtimeNode> {
+    fn task_ref(&self) -> LinkedRqTaskRef {
+        // Use the field only to find its address. The stored pointer must
+        // remain valid after subsequent exclusive updates under the rq lock.
+        let address = NonNull::from(self.thread()).addr();
+        let thread = self.0.cast::<QueuedThread>().with_addr(address);
+        // SAFETY: the queue owns the allocation until it withdraws current.
+        unsafe { LinkedRqTaskRef::from_link(thread) }
+    }
+}
+
+impl<T> core::ops::Deref for Linked<T> {
+    type Target = T;
+    fn deref(&self) -> &T {
+        // SAFETY: this link owns the allocation until detach or drop.
+        unsafe { self.0.as_ref() }
+    }
+}
+impl<T> core::ops::DerefMut for Linked<T> {
+    fn deref_mut(&mut self) -> &mut T {
+        // SAFETY: the queue lock excludes other accesses through stored keys.
+        unsafe { self.0.as_mut() }
+    }
+}
+impl<T> Drop for Linked<T> {
+    fn drop(&mut self) {
+        // SAFETY: the owning link was never converted back into a Box.
+        unsafe { drop(Box::from_raw(self.0.as_ptr())) }
+    }
+}
+
 /// Per-thread RT linkage prepared during thread construction.
 #[derive(Debug)]
 pub(crate) struct RealtimeNode {
     thread: Option<QueuedThread>,
     prev: Option<NonNull<RealtimeNode>>,
-    next: Option<Box<RealtimeNode>>,
+    next: Option<Linked<RealtimeNode>>,
     pushable: Option<NonNull<RealtimePushableNode>>,
 }
 
@@ -76,7 +127,7 @@ pub(crate) struct RealtimePushableNode {
     thread: ThreadId,
     active: Option<NonNull<RealtimeNode>>,
     prev: Option<NonNull<RealtimePushableNode>>,
-    next: Option<Box<RealtimePushableNode>>,
+    next: Option<Linked<RealtimePushableNode>>,
 }
 
 impl RealtimePushableNode {
@@ -156,7 +207,7 @@ unsafe impl Sync for RealtimeQueueKey {}
 
 #[derive(Debug)]
 struct RealtimeLevel {
-    head: Option<Box<RealtimeNode>>,
+    head: Option<Linked<RealtimeNode>>,
     tail: Option<NonNull<RealtimeNode>>,
     len: usize,
 }
@@ -174,32 +225,32 @@ impl RealtimeLevel {
         }
     }
 
-    fn push_front(&mut self, mut node: Box<RealtimeNode>) -> NonNull<RealtimeNode> {
+    fn push_front(&mut self, mut node: Linked<RealtimeNode>) -> NonNull<RealtimeNode> {
         debug_assert!(node.prev.is_none());
         debug_assert!(node.next.is_none());
-        let node_pointer = NonNull::from(node.as_mut());
+        let node_pointer = node.0;
         node.next = self.head.take();
         if let Some(next) = node.next.as_deref_mut() {
             next.prev = Some(node_pointer);
         } else {
-            self.tail = Some(NonNull::from(node.as_mut()));
+            self.tail = Some(node_pointer);
         }
         self.head = Some(node);
         self.len += 1;
         node_pointer
     }
 
-    fn push_back(&mut self, mut node: Box<RealtimeNode>) -> NonNull<RealtimeNode> {
+    fn push_back(&mut self, mut node: Linked<RealtimeNode>) -> NonNull<RealtimeNode> {
         debug_assert!(node.prev.is_none());
         debug_assert!(node.next.is_none());
-        let node_pointer = NonNull::from(node.as_mut());
+        let node_pointer = node.0;
         node.prev = self.tail;
         match self.tail {
-            Some(mut tail) => unsafe {
+            Some(tail) => unsafe {
                 // SAFETY: `tail` is the last node of the Box chain owned by
                 // this level and the runqueue lock provides unique access.
                 debug_assert!(tail.as_ref().next.is_none());
-                tail.as_mut().next = Some(node);
+                (*tail.as_ptr()).next = Some(node);
             },
             None => self.head = Some(node),
         }
@@ -208,17 +259,17 @@ impl RealtimeLevel {
         node_pointer
     }
 
-    fn remove(&mut self, node_pointer: NonNull<RealtimeNode>) -> Option<Box<RealtimeNode>> {
+    fn remove(&mut self, node_pointer: NonNull<RealtimeNode>) -> Option<Linked<RealtimeNode>> {
         let previous = unsafe {
             // SAFETY: callers supply a key published for a node linked to this
             // owner rq, whose lock prevents concurrent removal.
             node_pointer.as_ref().prev
         };
         let mut removed = match previous {
-            Some(mut previous) => unsafe {
+            Some(previous) => unsafe {
                 // SAFETY: `previous` and `node_pointer` are adjacent nodes in
                 // this Box-owned chain while the rq lock provides exclusivity.
-                let link = &mut previous.as_mut().next;
+                let link = &mut (*previous.as_ptr()).next;
                 if !link
                     .as_deref()
                     .is_some_and(|node| NonNull::from(node) == node_pointer)
@@ -271,10 +322,10 @@ impl RealtimeLevel {
             node_pointer.as_ref().prev
         };
         let mut moved = match previous {
-            Some(mut previous) => unsafe {
+            Some(previous) => unsafe {
                 // SAFETY: the predecessor owns the Box link to this node and
                 // the rq lock grants exclusive access to the complete chain.
-                let link = &mut previous.as_mut().next;
+                let link = &mut (*previous.as_ptr()).next;
                 if !link
                     .as_deref()
                     .is_some_and(|node| NonNull::from(node) == node_pointer)
@@ -309,7 +360,7 @@ impl RealtimeLevel {
                 moved
             }
         };
-        let mut tail = self
+        let tail = self
             .tail
             .expect("a non-tail linked RT node must retain a successor");
         moved.prev = Some(tail);
@@ -317,7 +368,7 @@ impl RealtimeLevel {
             // SAFETY: the old tail is still the final node of this exclusively
             // owned chain after detaching `moved` from its previous position.
             debug_assert!(tail.as_ref().next.is_none());
-            tail.as_mut().next = Some(moved);
+            (*tail.as_ptr()).next = Some(moved);
         }
         self.tail = Some(node_pointer);
         true
@@ -336,7 +387,7 @@ impl Drop for RealtimeLevel {
 
 #[derive(Debug)]
 struct RealtimePushableLevel {
-    head: Option<Box<RealtimePushableNode>>,
+    head: Option<Linked<RealtimePushableNode>>,
     tail: Option<NonNull<RealtimePushableNode>>,
     len: usize,
 }
@@ -354,17 +405,18 @@ impl RealtimePushableLevel {
         }
     }
 
-    fn push_back(&mut self, mut node: Box<RealtimePushableNode>) -> NonNull<RealtimePushableNode> {
+    fn push_back(&mut self, node: Box<RealtimePushableNode>) -> NonNull<RealtimePushableNode> {
         debug_assert!(node.prev.is_none());
         debug_assert!(node.next.is_none());
-        let node_pointer = NonNull::from(node.as_mut());
+        let mut node = Linked::new(node);
+        let node_pointer = node.0;
         node.prev = self.tail;
         match self.tail {
-            Some(mut tail) => unsafe {
+            Some(tail) => unsafe {
                 // SAFETY: `tail` is the final node in the chain owned by this
                 // list and the rq lock provides unique access.
                 debug_assert!(tail.as_ref().next.is_none());
-                tail.as_mut().next = Some(node);
+                (*tail.as_ptr()).next = Some(node);
             },
             None => self.head = Some(node),
         }
@@ -383,10 +435,10 @@ impl RealtimePushableLevel {
             node_pointer.as_ref().prev
         };
         let mut removed = match previous {
-            Some(mut previous) => unsafe {
+            Some(previous) => unsafe {
                 // SAFETY: `previous` and `node_pointer` are adjacent nodes in
                 // this Box-owned chain and the rq lock provides exclusivity.
-                let link = &mut previous.as_mut().next;
+                let link = &mut (*previous.as_ptr()).next;
                 if !link
                     .as_deref()
                     .is_some_and(|node| NonNull::from(node) == node_pointer)
@@ -426,7 +478,7 @@ impl RealtimePushableLevel {
         if self.head.is_none() {
             self.tail = None;
         }
-        Some(removed)
+        Some(removed.into_box())
     }
 
     fn iter(&self) -> RealtimePushableIter<'_> {
@@ -528,11 +580,11 @@ impl RealtimeRunQueue {
                 };
                 node.reset(key.thread, key.node);
                 let pushable = self.pushable[index].push_back(node);
-                let mut active = key.node;
+                let active = key.node;
                 unsafe {
                     // SAFETY: the key remains linked to this rq and the owner
                     // lock grants unique access to its membership fields.
-                    active.as_mut().pushable = Some(pushable);
+                    (*active.as_ptr()).pushable = Some(pushable);
                 }
             }
             (true, false) => {
@@ -553,11 +605,11 @@ impl RealtimeRunQueue {
                     .expect("RT pushable key must remain linked");
                 debug_assert_eq!(node.active, Some(key.node));
                 node.clear_active();
-                let mut active = key.node;
+                let active = key.node;
                 unsafe {
                     // SAFETY: the active key remains linked and the detached
                     // pushable node is no longer reachable from the rq.
-                    active.as_mut().pushable = None;
+                    (*active.as_ptr()).pushable = None;
                 }
                 unsafe {
                     // SAFETY: the node is detached from the pushable list
@@ -606,6 +658,7 @@ impl RealtimeRunQueue {
             thread.core.runqueue_nodes().take_realtime()
         };
         node.reset(thread);
+        let node = Linked::new(node);
         let node = if reason == EnqueueReason::Preempted {
             self.active[index].push_front(node)
         } else {
@@ -629,7 +682,7 @@ impl RealtimeRunQueue {
             self.refresh_pushable(key, Some(key.thread));
         }
         let node = self.active[index].remove(key.node)?;
-        Some(self.after_remove(index, node))
+        Some(self.after_remove(index, node.into_box()))
     }
 
     pub(super) fn get(&self, key: RealtimeQueueKey) -> Option<&QueuedThread> {
@@ -668,15 +721,14 @@ impl RealtimeRunQueue {
     }
 
     pub(super) fn select(&self) -> Option<LinkedRqTaskRef> {
-        self.select_node()
-            .map(|node| LinkedRqTaskRef::from(node.thread()))
+        self.select_node().map(Linked::task_ref)
     }
 
     #[inline(always)]
-    fn select_node(&self) -> Option<&RealtimeNode> {
+    fn select_node(&self) -> Option<&Linked<RealtimeNode>> {
         // The bitmap uses the same priority ordering as the active lists.
         let index = self.active_bitmap.trailing_zeros() as usize;
-        self.active.get(index)?.head.as_deref()
+        self.active.get(index)?.head.as_ref()
     }
 
     pub(super) fn put_prev_current(&mut self, key: RealtimeQueueKey) -> Option<SchedulingEntity> {
@@ -686,12 +738,11 @@ impl RealtimeRunQueue {
     /// Rotates the current priority list, then selects the highest RT priority.
     #[inline(always)]
     pub(super) fn yield_current(&mut self, key: RealtimeQueueKey) -> Option<LinkedRqTaskRef> {
-        self.yield_current_node(key)
-            .map(|node| LinkedRqTaskRef::from(node.thread()))
+        self.yield_current_node(key).map(Linked::task_ref)
     }
 
     #[inline(always)]
-    fn yield_current_node(&mut self, key: RealtimeQueueKey) -> Option<&RealtimeNode> {
+    fn yield_current_node(&mut self, key: RealtimeQueueKey) -> Option<&Linked<RealtimeNode>> {
         let index = key.index();
         if !self.active[index].move_to_back(key.node) {
             return None;
@@ -824,9 +875,9 @@ mod tests {
         let high = rt_priority_index(80);
         // This test exercises priority selection and list linkage, before
         // the selected node's task payload is used to install rq->curr.
-        let current = rq.active[low].push_back(RealtimeNode::empty().unwrap());
-        let peer = rq.active[low].push_back(RealtimeNode::empty().unwrap());
-        let urgent = rq.active[high].push_back(RealtimeNode::empty().unwrap());
+        let current = rq.active[low].push_back(Linked::new(RealtimeNode::empty().unwrap()));
+        let peer = rq.active[low].push_back(Linked::new(RealtimeNode::empty().unwrap()));
+        let urgent = rq.active[high].push_back(Linked::new(RealtimeNode::empty().unwrap()));
         rq.active_bitmap = (1_u128 << low) | (1_u128 << high);
         let current_key = RealtimeQueueKey {
             priority: 10,
@@ -835,11 +886,11 @@ mod tests {
         };
 
         assert_eq!(
-            rq.yield_current_node(current_key).map(NonNull::from),
+            rq.yield_current_node(current_key).map(|link| link.0),
             Some(urgent)
         );
         rq.active[high].remove(urgent).unwrap();
         rq.active_bitmap &= !(1_u128 << high);
-        assert_eq!(rq.select_node().map(NonNull::from), Some(peer));
+        assert_eq!(rq.select_node().map(|link| link.0), Some(peer));
     }
 }

@@ -53,8 +53,9 @@ unsafe impl Send for SchedulerPolicyRef {}
 unsafe impl Sync for SchedulerPolicyRef {}
 
 impl SchedulerThreadRef {
-    fn from_ref(core: &ThreadCore) -> Self {
-        Self(NonNull::from(core))
+    fn from_arc(core: &Arc<ThreadCore>) -> Self {
+        // The cached pointer must retain access to the Arc reference counts.
+        Self(NonNull::new(Arc::as_ptr(core).cast_mut()).unwrap())
     }
 
     /// Captures a non-owning reference pinned by scheduler state.
@@ -65,7 +66,7 @@ impl SchedulerThreadRef {
     /// current dispatch or its linked RT/DL node alive until the returned
     /// reference is consumed by the same CPU's context-switch tail.
     pub(crate) unsafe fn from_scheduler_owned(core: &ThreadCore) -> Self {
-        Self::from_ref(core)
+        Self(NonNull::from(core))
     }
 
     pub(crate) fn as_ref(&self) -> &ThreadCore {
@@ -355,7 +356,7 @@ impl CurrentDispatch {
         if self.thread() != runtime_core.id() {
             panic!("reclassification must preserve current runtime identity");
         }
-        self.task.runtime_core = SchedulerThreadRef::from_ref(&runtime_core);
+        self.task.runtime_core = SchedulerThreadRef::from_arc(&runtime_core);
         self.task.runtime_owner = Some(runtime_core);
         self.task.owned_metadata = Some(metadata);
         self.task.linked = None;
@@ -369,7 +370,7 @@ impl CurrentDispatch {
         if self.thread() != thread.id {
             panic!("reclassification must preserve current runtime identity");
         }
-        self.task.runtime_core = SchedulerThreadRef::from_ref(&thread.core);
+        self.task.runtime_core = SchedulerThreadRef::from_arc(&thread.core);
         self.task.runtime_owner = None;
         self.task.owned_metadata = None;
         self.task.linked = Some(linked);
@@ -452,7 +453,7 @@ impl CurrentDispatch {
         Self {
             task: CurrentTaskIdentity {
                 thread: runtime_core.id(),
-                runtime_core: SchedulerThreadRef::from_ref(&runtime_core),
+                runtime_core: SchedulerThreadRef::from_arc(&runtime_core),
                 runtime_owner: Some(runtime_core),
                 owned_metadata: Some(metadata),
                 linked: None,
@@ -476,7 +477,7 @@ impl CurrentDispatch {
         Self {
             task: CurrentTaskIdentity {
                 thread: thread.id,
-                runtime_core: SchedulerThreadRef::from_ref(&thread.core),
+                runtime_core: SchedulerThreadRef::from_arc(&thread.core),
                 runtime_owner: None,
                 owned_metadata: None,
                 linked: Some(linked),
@@ -499,7 +500,7 @@ impl CurrentDispatch {
     pub(crate) fn replace_linked(&mut self, linked: LinkedRqTaskRef, now: RqTaskTime) {
         let thread = linked.thread();
         self.task.thread = thread.id;
-        self.task.runtime_core = SchedulerThreadRef::from_ref(&thread.core);
+        self.task.runtime_core = SchedulerThreadRef::from_arc(&thread.core);
         self.task.linked = Some(linked);
         self.class.rt_quota_exempt = thread.rt_quota_exempt;
         self.class.deadline_overrun = false;

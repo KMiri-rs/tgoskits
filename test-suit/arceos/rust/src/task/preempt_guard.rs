@@ -1,9 +1,3 @@
-use std::{
-    sync::atomic::{AtomicBool, Ordering},
-    thread,
-    time::{Duration, Instant},
-};
-
 use ax_std::os::arceos::{
     api::{
         task as api,
@@ -14,6 +8,12 @@ use ax_std::os::arceos::{
         sched::{CpuSet, RtPriority, SchedulePolicy},
         thread::current::current_thread_id,
     },
+};
+
+use crate::platform::{
+    sync::atomic::{AtomicBool, Ordering},
+    thread,
+    time::{Duration, Instant},
 };
 
 const PROGRESS_TIMEOUT: Duration = Duration::from_secs(2);

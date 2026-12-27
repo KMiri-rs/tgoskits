@@ -141,6 +141,7 @@ core::cfg_select! {
     }
 }
 
+#[cfg(not(all(miri, target_os = "none", target_arch = "riscv64")))]
 fn init_cpu_traps() {
     core::cfg_select! {
         all(target_arch = "aarch64", feature = "hv") => {
@@ -163,6 +164,7 @@ fn init_cpu_traps() {
 /// This function should be called as early as possible.
 pub fn init_early(cpu_id: usize, arg: usize) {
     dtb::init(arg);
+    #[cfg(not(all(miri, target_os = "none", target_arch = "riscv64")))]
     init_cpu_traps();
     ax_plat::init::init_early(cpu_id, arg);
 }
@@ -170,6 +172,7 @@ pub fn init_early(cpu_id: usize, arg: usize) {
 /// Initializes the CPU trap vector and platform early state for a secondary CPU.
 #[cfg(feature = "smp")]
 pub fn init_early_secondary(cpu_id: usize) {
+    #[cfg(not(all(miri, target_os = "none", target_arch = "riscv64")))]
     init_cpu_traps();
     ax_plat::init::init_early_secondary(cpu_id);
 }

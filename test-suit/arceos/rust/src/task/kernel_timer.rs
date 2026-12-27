@@ -1,10 +1,3 @@
-use std::{
-    boxed::Box,
-    sync::atomic::{AtomicBool, AtomicUsize, Ordering},
-    thread,
-    time::{Duration, Instant},
-};
-
 use ax_std::os::arceos::{
     api::time::ax_monotonic_time,
     task::time::{
@@ -18,6 +11,13 @@ use ax_std::os::arceos::{
             register_kernel_timer, register_restartable_kernel_timer,
         },
     },
+};
+
+use crate::platform::{
+    boxed::Box,
+    sync::atomic::{AtomicBool, AtomicUsize, Ordering},
+    thread,
+    time::{Duration, Instant},
 };
 
 static SOFT_CALLBACK_ORDER: AtomicUsize = AtomicUsize::new(0);

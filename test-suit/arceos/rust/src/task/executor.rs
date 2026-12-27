@@ -1,22 +1,23 @@
+use alloc::rc::{Rc, Weak};
 use core::{
     cell::Cell,
     future::Future,
     pin::Pin,
     task::{Context, Poll, Waker},
 };
-use std::{
-    rc::{Rc, Weak},
-    sync::{
-        Arc, Mutex,
-        atomic::{AtomicBool, Ordering},
-    },
-    thread,
-    time::Duration,
-};
 
 use ax_std::os::arceos::task::{
     executor::{BlockOnError, DEFAULT_POLL_BATCH, LocalExecutor, block_on, block_on_timeout},
     thread::current::current_thread_handle,
+};
+
+use crate::platform::{
+    sync::{
+        Arc, Mutex, MutexGuard,
+        atomic::{AtomicBool, Ordering},
+    },
+    thread,
+    time::Duration,
 };
 
 struct PendingUntilCancelled(Arc<AtomicBool>);
@@ -35,13 +36,21 @@ impl Drop for PendingUntilCancelled {
     }
 }
 
+// The bare-metal kernel mutex does not implement std's poisoning protocol.
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    #[cfg(all(miri, target_os = "none"))]
+    return mutex.lock();
+    #[cfg(not(all(miri, target_os = "none")))]
+    mutex.lock().unwrap()
+}
+
 struct RemoteCompletion(Arc<Mutex<(bool, Option<Waker>)>>);
 
 impl Future for RemoteCompletion {
     type Output = usize;
 
     fn poll(self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<Self::Output> {
-        let mut state = self.0.lock().unwrap();
+        let mut state = lock(&self.0);
         if state.0 {
             Poll::Ready(42)
         } else {
@@ -202,7 +211,7 @@ pub fn run() -> crate::TestResult {
     let producer = thread::spawn(move || {
         loop {
             let wake = {
-                let mut state = producer_state.lock().unwrap();
+                let mut state = lock(&producer_state);
                 let wake = state.1.take();
                 if wake.is_some() {
                     state.0 = true;

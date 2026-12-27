@@ -1,4 +1,4 @@
-use std::{
+use crate::platform::{
     thread,
     time::{Duration, Instant},
 };
@@ -17,7 +17,7 @@ pub fn run() -> crate::TestResult {
     thread::sleep(requested);
     assert!(
         started.elapsed() >= requested - tolerance,
-        "std sleep returned before its requested duration"
+        "sleep returned before its requested duration"
     );
     Ok(())
 }

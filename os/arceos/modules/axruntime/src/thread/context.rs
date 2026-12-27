@@ -226,11 +226,12 @@ fn current_runtime_context(cpu_pin: &CpuPin) -> Result<&'static RuntimeContext, 
     let header = ptr::with_exposed_provenance::<ExecutionContextHeader>(current);
     // SAFETY: the switch boundary validated the binding before publishing
     // this live pinned header, and the supplied CPU pin prevents migration.
-    let header = unsafe { &*header };
+    // Keep the original raw pointer: a header reference only grants access
+    // to that field, not the rest of its enclosing allocation.
     // RuntimeContext is `repr(C)` and the pinned header is its offset-zero
     // owner identity. The independently allocated architecture context keeps
     // ContextIdentity free of self-referential outer pointers.
-    let context = unsafe { &*ptr::from_ref(header).cast::<RuntimeContext>() };
+    let context = unsafe { &*header.cast::<RuntimeContext>() };
     if !ptr::eq(context.header().get_ref(), header) {
         return Err(RuntimeStatus::InvalidHandle);
     }
@@ -378,6 +379,8 @@ fn create_runtime_context_parts(
     // SAFETY: the scheduler keeps the stack handle live until context destroy.
     let stack = unsafe { &*ptr::with_exposed_provenance::<RuntimeStack>(stack_handle.into_raw()) };
     let tls_pointer = runtime_tls_pointer(tls_handle);
+    #[cfg(all(miri, target_os = "none", target_arch = "riscv64"))]
+    assert_eq!(tls_pointer, 0);
     let mut context = ax_hal::context::TaskContext::new();
     // SAFETY: the unpublished task exclusively owns this stack until context
     // teardown. Heap stacks reserve the initial frame and align both ends to
@@ -385,6 +388,18 @@ fn create_runtime_context_parts(
     // above any guard, including when reused from the cache. The runtime
     // relies on the requested stack size to cover entry and its callees.
     unsafe {
+        #[cfg(all(miri, target_os = "none", target_arch = "riscv64"))]
+        {
+            let size = match &stack.backing {
+                super::resources::StackBacking::Heap { layout, .. } => layout.size(),
+                #[cfg(feature = "paging")]
+                super::resources::StackBacking::VirtualPages { .. } => {
+                    unimplemented!("virtual stacks")
+                }
+            };
+            context.init_stack(entry, stack.usable_top, size);
+        }
+        #[cfg(not(all(miri, target_os = "none", target_arch = "riscv64")))]
         context.init(
             entry as usize,
             ax_memory_addr::VirtAddr::from(stack.usable_top),
@@ -781,6 +796,9 @@ pub(super) unsafe fn switch_runtime_context(plan: RuntimeSwitchPlan) {
             // operation is the inlined machine transfer; no checks, callbacks
             // or destructors run between publication and the naked switch.
             prepared.commit();
+            #[cfg(all(miri, target_os = "none", target_arch = "riscv64"))]
+            ax_hal::context::TaskContext::resume(next_arch_context.id());
+            #[cfg(not(all(miri, target_os = "none", target_arch = "riscv64")))]
             previous_arch_context.switch_to(next_arch_context);
         })
     };

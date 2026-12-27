@@ -1,9 +1,6 @@
 #[cfg(feature = "ax-std")]
-mod runner;
-
-#[cfg(feature = "ax-std")]
 fn main() {
-    runner::run();
+    arceos_test_suit::run();
 }
 
 #[cfg(not(feature = "ax-std"))]

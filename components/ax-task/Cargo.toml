@@ -13,7 +13,7 @@ qperf-metrics = []
 fault-injection = []
 current-thread-exit-hook = []
 host-test = ["smp"]
-lockdep = ["dep:axpanic"]
+lockdep = ["dep:axpanic", "dep:sbi-rt"]
 smp = []
 
 [dependencies]
@@ -24,7 +24,7 @@ thiserror.workspace = true
 trait-ffi.workspace = true
 
 [target.'cfg(target_arch = "riscv64")'.dependencies]
-sbi-rt = { workspace = true, features = ["legacy"] }
+sbi-rt = { workspace = true, optional = true, features = ["legacy"] }
 
 [dev-dependencies]
 loom.workspace = true

@@ -5,7 +5,7 @@ pub mod diagnostics;
 pub mod fatal;
 mod fault;
 mod interrupted;
-use core::sync::atomic::{AtomicUsize, Ordering};
+use core::sync::atomic::{AtomicPtr, AtomicUsize, Ordering};
 
 use ax_memory_addr::VirtAddr;
 pub use diagnostics::BacktraceRegisters;
@@ -57,19 +57,19 @@ fn default_debug_handler(_tf: &mut KernelTrapFrame<'_>) -> bool {
     false
 }
 
-static IRQ_HANDLER: AtomicUsize = AtomicUsize::new(0);
+static IRQ_HANDLER: AtomicPtr<()> = AtomicPtr::new(core::ptr::null_mut());
 static PAGE_FAULT_HANDLER: AtomicUsize = AtomicUsize::new(0);
 static BREAKPOINT_HANDLER: AtomicUsize = AtomicUsize::new(0);
 static DEBUG_HANDLER: AtomicUsize = AtomicUsize::new(0);
 
 /// Installs the global IRQ trap hook and returns the previous one.
 pub fn set_irq_handler(handler: IrqHandler) -> IrqHandler {
-    let old = IRQ_HANDLER.swap(handler as usize, Ordering::AcqRel);
-    if old == 0 {
+    let old = IRQ_HANDLER.swap(handler as *mut (), Ordering::AcqRel);
+    if old.is_null() {
         default_irq_handler
     } else {
         // SAFETY: the atomic only stores function pointers of type `IrqHandler`.
-        unsafe { core::mem::transmute::<usize, IrqHandler>(old) }
+        unsafe { core::mem::transmute::<*mut (), IrqHandler>(old) }
     }
 }
 
@@ -109,11 +109,11 @@ pub fn set_debug_handler(handler: DebugHandler) -> DebugHandler {
 /// Dispatches an IRQ through the runtime-registered handler, or the default handler.
 pub fn dispatch_irq(irq: usize, origin: TrapOrigin, context: Option<InterruptedContext>) -> bool {
     let handler = IRQ_HANDLER.load(Ordering::Acquire);
-    let handler = if handler == 0 {
+    let handler = if handler.is_null() {
         default_irq_handler
     } else {
         // SAFETY: the atomic only stores function pointers of type `IrqHandler`.
-        unsafe { core::mem::transmute::<usize, IrqHandler>(handler) }
+        unsafe { core::mem::transmute::<*mut (), IrqHandler>(handler) }
     };
     handler(irq, origin, context)
 }

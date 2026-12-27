@@ -1,3 +1,4 @@
+#![cfg_attr(all(miri, target_os = "none"), no_std)]
 #![cfg_attr(
     all(
         any(
@@ -9,11 +10,24 @@
     feature(used_with_arg)
 )]
 
+#[cfg(any(
+    feature = "task-executor",
+    all(miri, target_os = "none", feature = "memtest")
+))]
+extern crate alloc;
+
 #[cfg(feature = "cpu-capacity")]
 mod cpu_capacity;
 
-#[cfg(feature = "ax-std")]
+// The native suite exercises toolchain std and libc. The bare-metal interpreter
+// runs the same cases against ArceOS's own thread, clock and console APIs.
+#[cfg(all(feature = "ax-std", not(all(miri, target_os = "none"))))]
+use std as platform;
+
+#[cfg(all(feature = "ax-std", not(all(miri, target_os = "none"))))]
 use ax_std as _;
+#[cfg(all(feature = "ax-std", miri, target_os = "none"))]
+use ax_std as platform;
 
 #[cfg(all(feature = "serial-rx", target_arch = "aarch64"))]
 pub mod serial_rx;
@@ -129,3 +143,8 @@ pub mod task;
 
 /// Feature-gated target bindings generated from the suite declaration.
 pub mod suite;
+
+#[cfg(feature = "ax-std")]
+mod runner;
+#[cfg(feature = "ax-std")]
+pub use runner::run;

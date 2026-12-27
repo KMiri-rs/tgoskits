@@ -1,10 +1,10 @@
-use std::{thread, vec::Vec};
-
 use ax_std::os::arceos::{
     api::task::{AxCpuMask, ax_set_current_affinity},
     modules::ax_hal::{percpu::this_cpu_id, topology::cpu_capacity},
     task::sched::cpu_topology_len,
 };
+
+use crate::platform::{thread, vec::Vec};
 
 pub fn run() -> crate::TestResult {
     let cpu_num = cpu_topology_len().expect("runtime topology must be published");

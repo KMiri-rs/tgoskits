@@ -21,14 +21,13 @@ unsafe extern "C" {
 /// # Notes
 /// Caller should ensure that the `.init_array` section will not be disturbed by other sections.
 pub fn call_ctors() {
-    for ctor_ptr in (__init_array_start as *const () as usize
-        ..__init_array_end as *const () as usize)
-        .step_by(core::mem::size_of::<*const core::ffi::c_void>())
+    // register_ctor emits extern "C" function pointers into .init_array.
+    type Constructor = extern "C" fn();
+    for slot in (__init_array_start as *const () as usize..__init_array_end as *const () as usize)
+        .step_by(core::mem::size_of::<Constructor>())
     {
-        unsafe {
-            core::mem::transmute::<*const core::ffi::c_void, fn()>(
-                *(ctor_ptr as *const *const core::ffi::c_void),
-            )();
-        }
+        // SAFETY: the linker preserves the alignment and ABI of each entry.
+        let ctor = unsafe { (slot as *const Constructor).read() };
+        ctor();
     }
 }

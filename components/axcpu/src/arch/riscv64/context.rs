@@ -1,14 +1,14 @@
-#[cfg(feature = "context")]
+#[cfg(all(feature = "context", not(all(miri, target_os = "none"))))]
 use core::arch::naked_asm;
-#[cfg(feature = "context")]
+#[cfg(all(feature = "context", not(all(miri, target_os = "none"))))]
 use core::mem::{align_of, offset_of, size_of};
 
-#[cfg(feature = "context")]
+#[cfg(all(feature = "context", not(all(miri, target_os = "none"))))]
 use ax_memory_addr::VirtAddr;
 use riscv::register::sstatus::{self, FS};
 
 use super::registers::GeneralRegisters;
-#[cfg(feature = "context")]
+#[cfg(all(feature = "context", not(all(miri, target_os = "none"))))]
 use crate::{KernelTlsBase, TaskLocalState, context::TaskAnchor};
 
 /// Floating-point registers of RISC-V.
@@ -269,7 +269,7 @@ impl TrapFrame {
 #[allow(missing_docs)]
 #[repr(C)]
 #[derive(Debug, Default)]
-#[cfg(feature = "context")]
+#[cfg(all(feature = "context", not(all(miri, target_os = "none"))))]
 pub struct TaskContext {
     pub ra: usize, // return address (x1)
     pub sp: usize, // stack pointer (x2)
@@ -295,7 +295,7 @@ pub struct TaskContext {
 
 // RISC-V load/store macros accept a machine-word index. Derive every index
 // from this C layout and prove the TLS newtype has exactly one register word.
-#[cfg(feature = "context")]
+#[cfg(all(feature = "context", not(all(miri, target_os = "none"))))]
 const _: () = {
     assert!(size_of::<KernelTlsBase>() == size_of::<usize>());
     assert!(align_of::<KernelTlsBase>() == align_of::<usize>());
@@ -304,7 +304,7 @@ const _: () = {
     assert!(offset_of!(TaskContext, task_local) % size_of::<usize>() == 0);
 };
 
-#[cfg(feature = "context")]
+#[cfg(all(feature = "context", not(all(miri, target_os = "none"))))]
 impl TaskContext {
     /// Creates a dummy context for a new task.
     ///
@@ -407,7 +407,7 @@ unsafe extern "C" fn clear_fp_registers() {
 
 #[cfg(kernel_tls)]
 #[unsafe(naked)]
-#[cfg(feature = "context")]
+#[cfg(all(feature = "context", not(all(miri, target_os = "none"))))]
 unsafe extern "C" fn context_switch_raw(_current_task: &mut TaskContext, _next_task: &TaskContext) {
     naked_asm!(
         include_asm_macros!(),
@@ -468,7 +468,7 @@ unsafe extern "C" fn context_switch_raw(_current_task: &mut TaskContext, _next_t
 
 #[cfg(not(kernel_tls))]
 #[unsafe(naked)]
-#[cfg(feature = "context")]
+#[cfg(all(feature = "context", not(all(miri, target_os = "none"))))]
 unsafe extern "C" fn context_switch_raw(_current_task: &mut TaskContext, _next_task: &TaskContext) {
     naked_asm!(
         include_asm_macros!(),
