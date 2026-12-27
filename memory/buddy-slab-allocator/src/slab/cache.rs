@@ -271,6 +271,9 @@ impl SlabCache {
             }
         }
 
+        // List maintenance above independently borrows the header. Reacquire
+        // it under the cache lock after those writes before inspecting it.
+        let hdr = unsafe { &mut *(base as *mut SlabPageHeader) };
         // Check if slab is now completely empty.
         // First drain remote frees so we have an accurate count.
         if hdr.has_remote_frees() {
