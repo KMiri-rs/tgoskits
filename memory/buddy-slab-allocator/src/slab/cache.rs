@@ -305,7 +305,9 @@ impl SlabCache {
     }
 
     /// Register a newly allocated slab page (from the buddy allocator).
+    /// The base must be aligned to the entire power-of-two slab size.
     pub fn add_slab(&mut self, base: usize, bytes: usize, owner_cpu: u16) {
+        assert!(bytes.is_power_of_two() && base.is_multiple_of(bytes));
         let hdr = unsafe { &mut *(base as *mut SlabPageHeader) };
         hdr.init(self.size_class, bytes, owner_cpu);
         unsafe { self.partial.push_front(base) };
