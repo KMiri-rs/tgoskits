@@ -226,11 +226,12 @@ fn current_runtime_context(cpu_pin: &CpuPin) -> Result<&'static RuntimeContext, 
     let header = ptr::with_exposed_provenance::<ExecutionContextHeader>(current);
     // SAFETY: the switch boundary validated the binding before publishing
     // this live pinned header, and the supplied CPU pin prevents migration.
-    let header = unsafe { &*header };
+    // Keep the original raw pointer: a header reference only grants access
+    // to that field, not the rest of its enclosing allocation.
     // RuntimeContext is `repr(C)` and the pinned header is its offset-zero
     // owner identity. The independently allocated architecture context keeps
     // ContextIdentity free of self-referential outer pointers.
-    let context = unsafe { &*ptr::from_ref(header).cast::<RuntimeContext>() };
+    let context = unsafe { &*header.cast::<RuntimeContext>() };
     if !ptr::eq(context.header().get_ref(), header) {
         return Err(RuntimeStatus::InvalidHandle);
     }
