@@ -15,23 +15,40 @@ make -C kmiri starryos TEST=pid1-exit-thread
 GNU timeout、Python 3.11 以上和 `riscv64-linux-musl-gcc`。交叉工具链可安装在
 PATH 或 `tgoskits/target/riscv64-linux-musl-cross/bin`。默认从相邻的
 `kmiri` 仓库编译解释器，已有对应版本时可设置 `KMIRI_BIN_DIR` 指向含
-`miri` 和 `cargo-miri` 的绝对路径。运行超时 `KMIRI_TIMEOUT` 默认 600 秒。
+`miri` 和 `cargo-miri` 的绝对路径。可用 `KMIRI_TIMEOUT` 覆盖运行超时（单位为秒）。
 日志在 `tgoskits/target/kmiri-starry/<用例>.log`。
 
 ## 内核白盒测试
 
 `check-axtest` 对独立目标 `starry-kernel --test axtest_kernel` 做类型检查。
-`axtest-alloc` 用 `cargo miri test` 启动该目标，保留 `harness = false`，
+`axtest-*` 用 `cargo miri test` 启动该目标，保留 `harness = false`，
 启用 `axtest` 特性和 `cfg(axtest)`。内核解包空 newc 归档并建立内存根，
 无需编译用户 ELF。主核完成初始化后，测试入口初始化内核服务，
-从链接段中按模块路径和函数名选择
-[分配审计测试](../kernel/src/alloc_audit_axtest.rs) 的两项单核用例。
-跨核用例在单核上会直接返回，因此未纳入名单。
+根据启动参数从[名单](axtest-cases.txt)选择模块与函数名，再由原执行器从链接段查找测试。
 
-`verify_axtest.py` 核对启动日志、KTAP 计划、两个函数各自的成功记录、
-`AXTEST_SUMMARY pass=2 fail=0 skip=0 total=2` 和 `AXTEST_SUITE_OK`。
-解释器必须以状态 0 退出。扩大范围时同步更新
-[内核名单](../kernel/src/axtest_kernel.rs) 和校验器期望。
+```sh
+make -C kmiri starryos TEST=axtest-objects
+make -C kmiri starryos TEST=axtest-vma CASE=ordered_iteration_does_not_retain_unvisited_snapshots
+```
+
+| TEST | 选中数 | 范围 |
+| --- | ---: | --- |
+| `axtest-alloc` | 2 | 单核分配审计 |
+| `axtest-vma` | 15 | 可拆成 `axtest-vma-edit`（5）、`axtest-vma-range`（6）、`axtest-vma-search`（2）、`axtest-vma-stress`（2） |
+| `axtest-index` | 5 | COW 与共享页面索引 |
+| `axtest-objects` | 8 | 页面对象与映射生命周期 |
+| `axtest-placement` | 3 | 地址选择 |
+| `axtest-frames` | 2 | 页帧清零与线性映射 |
+| `axtest-phase1` | 35 | 同一次内核启动选择以上六组 |
+
+`CASE` 只接受组内唯一的完整函数名，空匹配和歧义会在启动前报错。
+跨核审计在单核上会直接返回，因此未列入名单。VMA 和页面索引包含长循环，
+`phase1`、`vma`、`vma-stress`、`vma-search`、`index` 默认超时 14400 秒，
+其他入口为 600 秒。单项日志名为 `<TEST>-<CASE>.log`。
+
+`verify_axtest.py` 按名单核对启动顺序、KTAP 计划、每个函数的具名成功记录、
+汇总和 `AXTEST_SUITE_OK`。解释器必须以状态 0 退出。未执行、跳过或重复执行
+选中的用例都会失败。
 
 ## PID 1 系统测试
 

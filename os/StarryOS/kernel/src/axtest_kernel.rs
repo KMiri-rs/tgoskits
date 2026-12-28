@@ -32,24 +32,39 @@ mod kmiri {
 
     #[unsafe(no_mangle)]
     extern "C" fn main() {
-        const MODULE: &str = "axtest_kernel::alloc_audit_axtest";
-        const CASES: &[(&str, &str)] = &[
-            (MODULE, "nested_scope_keeps_the_outer_count"),
-            (
-                MODULE,
-                "deallocations_are_counted_separately_from_allocations",
-            ),
-        ];
+        let selection = ax_hal::boot::bootargs()
+            .and_then(|args| {
+                args.split_ascii_whitespace()
+                    .find_map(|arg| arg.strip_prefix("axtest="))
+            })
+            .expect("missing KMiri axtest selection");
+        let (group, case) = selection.split_once(':').unwrap_or((selection, ""));
+        let cases: alloc::vec::Vec<_> = include_str!("../../kmiri/axtest-cases.txt")
+            .lines()
+            .filter_map(|line| {
+                let (batch, path) = line.split_once(' ').unwrap();
+                let (module, name) = path.split_once(' ').unwrap();
+                let selected = group == "phase1"
+                    || batch == group
+                    || (group == "vma" && batch.starts_with("vma-"));
+                (selected && (case.is_empty() || name == case)).then_some((module, name))
+            })
+            .collect();
+        let count = cases.len();
+        assert!(count > 0, "empty KMiri axtest selection");
+        if !case.is_empty() {
+            assert_eq!(count, 1, "ambiguous KMiri axtest selection");
+        }
 
         super::init_kernel_test_services();
         let summary = axtest::init()
             .set_printer(|args| {
                 ax_std::print!("{}", args);
             })
-            .with_cases(CASES)
+            .with_cases(cases)
             .run_tests();
-        assert_eq!(summary.total, CASES.len());
-        assert_eq!(summary.passed, CASES.len());
+        assert_eq!(summary.total, count);
+        assert_eq!(summary.passed, count);
         axtest::axtest_println!("AXTEST_SUITE_OK");
         arch::PASSED.store(true, core::sync::atomic::Ordering::Release);
         ax_std::os::arceos::api::sys::ax_terminate()

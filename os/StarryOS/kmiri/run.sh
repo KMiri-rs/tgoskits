@@ -9,7 +9,8 @@ export CARGO_TARGET_DIR="$root/target/kmiri-starry"
 args=(--locked --target "$AX_TARGET")
 test_name="${1:-pid1-fault}"
 case "$test_name" in
-    axtest-alloc|check-axtest)
+    axtest-*|check-axtest)
+        [[ $test_name =~ ^[a-z0-9-]+$ ]] || exit 2
         mode=test
         package=kernel
         args+=(-p starry-kernel --test axtest_kernel --features axtest)
@@ -18,7 +19,7 @@ case "$test_name" in
         mode=run
         package=starryos
         args+=(-p starryos --bin starryos) ;;
-    *) echo "Usage: $0 [check|check-axtest|axtest-alloc|pid1-fault|pid1-exit-thread]" >&2; exit 2 ;;
+    *) echo "Usage: $0 [check|check-axtest|axtest-<group>|pid1-fault|pid1-exit-thread]" >&2; exit 2 ;;
 esac
 if [[ $test_name == check* ]]; then
     export CARGO_TARGET_RISCV64GC_UNKNOWN_NONE_ELF_RUSTFLAGS="--cfg miri ${CARGO_TARGET_RISCV64GC_UNKNOWN_NONE_ELF_RUSTFLAGS:-}"
@@ -31,7 +32,14 @@ trap 'rm -rf "$work"' EXIT
 if [[ $mode == test ]]; then
     export KMIRI_TEST_WORK="$work"
     export CARGO_TARGET_RISCV64GC_UNKNOWN_NONE_ELF_RUNNER="$PWD/test-runner.sh"
-    echo 'cmdline = "quiet"' >"$work/kmiri.toml"
+    group=${test_name#axtest-}
+    # The original VMA and COW stress tests perform thousands of tree walks.
+    case "$group" in
+        phase1|vma|vma-stress|vma-search|index) : "${KMIRI_TIMEOUT:=14400}" ;;
+    esac
+    python3 verify_axtest.py select "$group" "${CASE:-}" >"$work/expected"
+    printf 'cmdline = "quiet axtest=%s"\n' "$group${CASE:+:$CASE}" >"$work/kmiri.toml"
+    test_name="${test_name}${CASE:+-$CASE}"
     cat kmiri.toml axtest.toml >>"$work/kmiri.toml"
     cpio --quiet -o -H newc </dev/null >"$work/initrd.cpio"
 else
@@ -68,7 +76,7 @@ if [[ -e miri_diagnostics.txt ]]; then
 fi
 if [[ $mode == test ]]; then
     [[ $status == 0 ]] || exit "$status"
-    python3 "$board/verify_axtest.py" "$log"
+    python3 "$board/verify_axtest.py" verify "$test_name" "$work/expected" "$log"
     exit 0
 fi
 [[ $status == 1 ]] || { echo "Unexpected KMiri exit status $status" >&2; exit 1; }
