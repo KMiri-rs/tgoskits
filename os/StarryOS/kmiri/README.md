@@ -4,6 +4,8 @@
 
 ```sh
 make -C kmiri starryos TEST=check
+make -C kmiri starryos TEST=check-axtest
+make -C kmiri starryos TEST=axtest-alloc
 make -C kmiri starryos TEST=pid1-fault
 make -C kmiri starryos TEST=pid1-exit-thread
 ```
@@ -16,7 +18,22 @@ PATH 或 `tgoskits/target/riscv64-linux-musl-cross/bin`。默认从相邻的
 `miri` 和 `cargo-miri` 的绝对路径。运行超时 `KMIRI_TIMEOUT` 默认 600 秒。
 日志在 `tgoskits/target/kmiri-starry/<用例>.log`。
 
-## 从启动到判定
+## 内核白盒测试
+
+`check-axtest` 对独立目标 `starry-kernel --test axtest_kernel` 做类型检查。
+`axtest-alloc` 用 `cargo miri test` 启动该目标，保留 `harness = false`，
+启用 `axtest` 特性和 `cfg(axtest)`。内核解包空 newc 归档并建立内存根，
+无需编译用户 ELF。主核完成初始化后，测试入口初始化内核服务，
+从链接段中按模块路径和函数名选择
+[分配审计测试](../kernel/src/alloc_audit_axtest.rs) 的两项单核用例。
+跨核用例在单核上会直接返回，因此未纳入名单。
+
+`verify_axtest.py` 核对启动日志、KTAP 计划、两个函数各自的成功记录、
+`AXTEST_SUMMARY pass=2 fail=0 skip=0 total=2` 和 `AXTEST_SUITE_OK`。
+解释器必须以状态 0 退出。扩大范围时同步更新
+[内核名单](../kernel/src/axtest_kernel.rs) 和校验器期望。
+
+## PID 1 系统测试
 
 运行器交叉编译 [StarryOS 系统测试](../../../test-suit/starryos/qemu/standard)
 中该用例的 `init/src/main.c`，打包为 newc 归档，再运行

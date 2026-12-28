@@ -8675,6 +8675,7 @@ version = "0.12.1"
 dependencies = [
  "alsa-pcm-uapi",
  "anyhow",
+ "arceos-kmiri",
  "ax-alloc",
  "ax-block",
  "ax-cgroup",

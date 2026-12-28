@@ -6,25 +6,42 @@ export PATH="$root/target/riscv64-linux-musl-cross/bin:$PATH"
 export AX_TARGET=riscv64gc-unknown-none-elf AX_MODE=debug SMP=1
 export BINDGEN_EXTRA_CLANG_ARGS_riscv64gc_unknown_none_elf="--target=riscv64-unknown-none-elf -march=rv64gc -mabi=lp64d"
 export CARGO_TARGET_DIR="$root/target/kmiri-starry"
-args=(--locked --target "$AX_TARGET" -p starryos --bin starryos)
+args=(--locked --target "$AX_TARGET")
 test_name="${1:-pid1-fault}"
 case "$test_name" in
-    check)
-        export CARGO_TARGET_RISCV64GC_UNKNOWN_NONE_ELF_RUSTFLAGS="--cfg miri"
-        exec cargo check "${args[@]}" ;;
-    pid1-fault|pid1-exit-thread) ;;
-    *) echo "Usage: $0 [check|pid1-fault|pid1-exit-thread]" >&2; exit 2 ;;
+    axtest-alloc|check-axtest)
+        mode=test
+        package=kernel
+        args+=(-p starry-kernel --test axtest_kernel --features axtest)
+        export CARGO_TARGET_RISCV64GC_UNKNOWN_NONE_ELF_RUSTFLAGS="--cfg axtest" ;;
+    check|pid1-fault|pid1-exit-thread)
+        mode=run
+        package=starryos
+        args+=(-p starryos --bin starryos) ;;
+    *) echo "Usage: $0 [check|check-axtest|axtest-alloc|pid1-fault|pid1-exit-thread]" >&2; exit 2 ;;
 esac
+if [[ $test_name == check* ]]; then
+    export CARGO_TARGET_RISCV64GC_UNKNOWN_NONE_ELF_RUSTFLAGS="--cfg miri ${CARGO_TARGET_RISCV64GC_UNKNOWN_NONE_ELF_RUSTFLAGS:-}"
+    exec cargo check "${args[@]}"
+fi
 
-suite="$root/test-suit/starryos/qemu/standard/$test_name"
 mkdir -p "$CARGO_TARGET_DIR"
 work=$(mktemp -d "$CARGO_TARGET_DIR/$test_name.XXXXXX")
 trap 'rm -rf "$work"' EXIT
-cp "$suite/kmiri.steps.toml" "$work/init.steps.toml"
-cp kmiri.toml "$work/"
-
-riscv64-linux-musl-gcc -Os -static -s -Wall -Wextra -Werror "$suite/init/src/main.c" -o "$work/init"
-(cd "$work"; printf 'init\n' | cpio --quiet -o -H newc >initrd.cpio)
+if [[ $mode == test ]]; then
+    export KMIRI_TEST_WORK="$work"
+    export CARGO_TARGET_RISCV64GC_UNKNOWN_NONE_ELF_RUNNER="$PWD/test-runner.sh"
+    echo 'cmdline = "quiet"' >"$work/kmiri.toml"
+    cat kmiri.toml axtest.toml >>"$work/kmiri.toml"
+    cpio --quiet -o -H newc </dev/null >"$work/initrd.cpio"
+else
+    suite="$root/test-suit/starryos/qemu/standard/$test_name"
+    cp "$suite/kmiri.steps.toml" "$work/init.steps.toml"
+    echo 'cmdline = "quiet rdinit=/init"' >"$work/kmiri.toml"
+    cat kmiri.toml pid1.toml >>"$work/kmiri.toml"
+    riscv64-linux-musl-gcc -Os -static -s -Wall -Wextra -Werror "$suite/init/src/main.c" -o "$work/init"
+    (cd "$work"; printf 'init\n' | cpio --quiet -o -H newc >initrd.cpio)
+fi
 
 if [[ -z ${KMIRI_BIN_DIR:-} ]]; then
     (
@@ -44,10 +61,15 @@ cd "$work"
 log="$work/console.log"
 # A fatal PID 1 signal reaches the panic power-off path (status 1).
 status=0
-timeout "${KMIRI_TIMEOUT:-600}" cargo miri run --manifest-path "$root/os/StarryOS/starryos/Cargo.toml" "${args[@]}" 2>&1 | tee "$log" || status=$?
+timeout "${KMIRI_TIMEOUT:-600}" cargo miri "$mode" --manifest-path "$root/os/StarryOS/$package/Cargo.toml" "${args[@]}" 2>&1 | tee "$log" || status=$?
 cp "$log" "$CARGO_TARGET_DIR/$test_name.log"
 if [[ -e miri_diagnostics.txt ]]; then
     cp miri_diagnostics.txt "$CARGO_TARGET_DIR/$test_name.diagnostics.txt"
+fi
+if [[ $mode == test ]]; then
+    [[ $status == 0 ]] || exit "$status"
+    python3 "$board/verify_axtest.py" "$log"
+    exit 0
 fi
 [[ $status == 1 ]] || { echo "Unexpected KMiri exit status $status" >&2; exit 1; }
 python3 "$board/verify.py" "$suite/qemu-riscv64.toml" "$log"

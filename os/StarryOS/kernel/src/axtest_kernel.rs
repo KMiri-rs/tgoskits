@@ -19,6 +19,44 @@ fn init_kernel_test_services() {
     file::epoll::start_epoll_notify_worker();
 }
 
+#[cfg(all(miri, target_os = "none", target_arch = "riscv64"))]
+mod kmiri {
+    use arceos_kmiri::arch;
+
+    #[unsafe(no_mangle)]
+    fn miri_start(argc: isize, argv: *const *const u8) -> isize {
+        // SAFETY: KMiri appends its permanent boot record after argv.
+        unsafe { arch::boot(*argv.add(argc as usize + 1)) };
+        arch::enter_runtime()
+    }
+
+    #[unsafe(no_mangle)]
+    extern "C" fn main() {
+        const MODULE: &str = "axtest_kernel::alloc_audit_axtest";
+        const CASES: &[(&str, &str)] = &[
+            (MODULE, "nested_scope_keeps_the_outer_count"),
+            (
+                MODULE,
+                "deallocations_are_counted_separately_from_allocations",
+            ),
+        ];
+
+        super::init_kernel_test_services();
+        let summary = axtest::init()
+            .set_printer(|args| {
+                ax_std::print!("{}", args);
+            })
+            .with_cases(CASES)
+            .run_tests();
+        assert_eq!(summary.total, CASES.len());
+        assert_eq!(summary.passed, CASES.len());
+        axtest::axtest_println!("AXTEST_SUITE_OK");
+        arch::PASSED.store(true, core::sync::atomic::Ordering::Release);
+        ax_std::os::arceos::api::sys::ax_terminate()
+    }
+}
+
+#[cfg(not(all(miri, target_os = "none", target_arch = "riscv64")))]
 #[axtest::tests(setup = init_kernel_test_services)]
 mod tests {}
 

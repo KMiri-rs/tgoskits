@@ -1,0 +1,9 @@
+[[link_section]]
+name = ".axtest_array"
+start = "__axtest_array"
+end = "__axtest_array_end"
+
+[[link_section]]
+name = ".axtest_mod_hooks"
+start = "__axtest_mod_hooks_start"
+end = "__axtest_mod_hooks_end"
