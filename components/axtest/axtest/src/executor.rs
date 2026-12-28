@@ -53,6 +53,7 @@ pub struct AxTestInitBuilder {
     executor_registry: [Option<AxNamedExecutor>; MAX_EXECUTORS],
     executor_count: usize,
     crate_filters: Vec<&'static str>,
+    cases: Option<&'static [(&'static str, &'static str)]>,
     printer: Option<AxTestPrintFn>,
 }
 
@@ -66,6 +67,7 @@ pub fn init() -> AxTestInitBuilder {
         executor_registry: [None; MAX_EXECUTORS],
         executor_count: 0,
         crate_filters: Vec::new(),
+        cases: None,
         printer: None,
     }
 }
@@ -87,7 +89,12 @@ fn module_crate_name(module: &str) -> &str {
 }
 
 impl AxTestInitBuilder {
-    fn matches_filter(&self, module: &str) -> bool {
+    fn matches_filter(&self, module: &str, name: &str) -> bool {
+        if let Some(cases) = self.cases
+            && !cases.contains(&(module, name))
+        {
+            return false;
+        }
         if self.crate_filters.is_empty() {
             return true;
         }
@@ -243,6 +250,13 @@ impl AxTestInitBuilder {
         self
     }
 
+    /// Select exact (module path, test name) pairs within the crate filter.
+    /// An empty selection runs no tests.
+    pub fn with_cases(mut self, cases: &'static [(&'static str, &'static str)]) -> Self {
+        self.cases = Some(cases);
+        self
+    }
+
     /// Configure the formatted output function used while running tests.
     pub fn set_printer(mut self, printer: AxTestPrintFn) -> Self {
         self.printer = Some(printer);
@@ -259,7 +273,7 @@ impl AxTestInitBuilder {
         let tests = self.collect_tests();
         let selected_count = tests
             .iter()
-            .filter(|t| self.matches_filter(t.module))
+            .filter(|t| self.matches_filter(t.module, t.name))
             .count();
         let mut passed = 0;
         let mut failed = 0;
@@ -274,7 +288,7 @@ impl AxTestInitBuilder {
         }
         if tests
             .iter()
-            .any(|t| self.matches_filter(t.module) && t.should_panic)
+            .any(|t| self.matches_filter(t.module, t.name) && t.should_panic)
         {
             axtest_println!(
                 "# NOTE: #[should_panic] is treated as expected-failure in this no_std test \
@@ -284,7 +298,7 @@ impl AxTestInitBuilder {
 
         let mut case_no = 0;
         for test in tests.iter() {
-            if !self.matches_filter(test.module) {
+            if !self.matches_filter(test.module, test.name) {
                 continue;
             }
             case_no += 1;
