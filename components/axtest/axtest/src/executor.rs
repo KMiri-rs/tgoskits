@@ -53,7 +53,7 @@ pub struct AxTestInitBuilder {
     executor_registry: [Option<AxNamedExecutor>; MAX_EXECUTORS],
     executor_count: usize,
     crate_filters: Vec<&'static str>,
-    cases: Option<&'static [(&'static str, &'static str)]>,
+    cases: Option<Vec<(&'static str, &'static str)>>,
     printer: Option<AxTestPrintFn>,
 }
 
@@ -90,7 +90,7 @@ fn module_crate_name(module: &str) -> &str {
 
 impl AxTestInitBuilder {
     fn matches_filter(&self, module: &str, name: &str) -> bool {
-        if let Some(cases) = self.cases
+        if let Some(cases) = &self.cases
             && !cases.contains(&(module, name))
         {
             return false;
@@ -252,8 +252,8 @@ impl AxTestInitBuilder {
 
     /// Select exact (module path, test name) pairs within the crate filter.
     /// An empty selection runs no tests.
-    pub fn with_cases(mut self, cases: &'static [(&'static str, &'static str)]) -> Self {
-        self.cases = Some(cases);
+    pub fn with_cases(mut self, cases: impl Into<Vec<(&'static str, &'static str)>>) -> Self {
+        self.cases = Some(cases.into());
         self
     }
 
