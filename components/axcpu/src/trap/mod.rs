@@ -58,7 +58,7 @@ fn default_debug_handler(_tf: &mut KernelTrapFrame<'_>) -> bool {
 }
 
 static IRQ_HANDLER: AtomicPtr<()> = AtomicPtr::new(core::ptr::null_mut());
-static PAGE_FAULT_HANDLER: AtomicUsize = AtomicUsize::new(0);
+static PAGE_FAULT_HANDLER: AtomicPtr<()> = AtomicPtr::new(core::ptr::null_mut());
 static BREAKPOINT_HANDLER: AtomicUsize = AtomicUsize::new(0);
 static DEBUG_HANDLER: AtomicUsize = AtomicUsize::new(0);
 
@@ -75,12 +75,12 @@ pub fn set_irq_handler(handler: IrqHandler) -> IrqHandler {
 
 /// Installs the global page-fault trap hook and returns the previous one.
 pub fn set_page_fault_handler(handler: PageFaultHandler) -> PageFaultHandler {
-    let old = PAGE_FAULT_HANDLER.swap(handler as usize, Ordering::AcqRel);
-    if old == 0 {
+    let old = PAGE_FAULT_HANDLER.swap(handler as *mut (), Ordering::AcqRel);
+    if old.is_null() {
         default_page_fault_handler
     } else {
         // SAFETY: the atomic only stores function pointers of type `PageFaultHandler`.
-        unsafe { core::mem::transmute::<usize, PageFaultHandler>(old) }
+        unsafe { core::mem::transmute::<*mut (), PageFaultHandler>(old) }
     }
 }
 
@@ -121,11 +121,11 @@ pub fn dispatch_irq(irq: usize, origin: TrapOrigin, context: Option<InterruptedC
 /// Dispatches a page fault through the runtime-registered handler, or the default handler.
 pub fn dispatch_page_fault(addr: VirtAddr, flags: PageFaultFlags) -> bool {
     let handler = PAGE_FAULT_HANDLER.load(Ordering::Acquire);
-    let handler = if handler == 0 {
+    let handler = if handler.is_null() {
         default_page_fault_handler
     } else {
         // SAFETY: the atomic only stores function pointers of type `PageFaultHandler`.
-        unsafe { core::mem::transmute::<usize, PageFaultHandler>(handler) }
+        unsafe { core::mem::transmute::<*mut (), PageFaultHandler>(handler) }
     };
     handler(addr, flags)
 }
