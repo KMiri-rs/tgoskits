@@ -57,8 +57,11 @@ def verify(label, expected, console):
         _, found, log = log.partition(event)
         if not found:
             sys.exit(f"Missing or out-of-order kernel event: {event}")
-    if dual and not re.search(r"^KMIRI_IPI cpu0=\d+ cpu1=\d+$", log, re.M):
-        sys.exit("Missing IPI dispatch counters")
+    if dual and not re.search(r"^KMIRI_IPI cpu0=\d+ cpu1=[1-9]\d*$", log, re.M):
+        sys.exit("Missing completed IPI dispatch on CPU 1")
+    if any(n.endswith(" kernel_text_patch_leaves_the_text_mapping_unchanged") for n in names):
+        if not re.search(r"^KMIRI_TEXT rx_bytes=[1-9]\d* alias_write_restored$", log, re.M):
+            sys.exit("Missing kernel text alias round trip")
     verify_block(names, log)
     events = [f"AXTEST_BEGIN total={count}", "KTAP version 1", f"1..{count}"]
     cases = re.findall(r"^AXTEST_CASE .*", log, re.M)

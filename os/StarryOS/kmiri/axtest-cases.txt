@@ -320,3 +320,4 @@ phase6 smp-mm axtest_kernel::task::process_memory::axtests memory_owner_replacem
 phase6 smp-idle axtest_kernel::thread_lifecycle_axtest idle_cpu_cycle_rejection_retains_active_mm
 phase6 smp-perf axtest_kernel::perf::sw::tests cpu_group_disable_waits_for_member_enable_publication
 phase6 smp-perf axtest_kernel::perf::sw::tests group_disable_cannot_split_group_enable
+phase6 smp-text axtest_kernel::mm::access::tests kernel_text_patch_leaves_the_text_mapping_unchanged

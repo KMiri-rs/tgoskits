@@ -72,6 +72,12 @@ if [[ $mode == test ]]; then
     # The exec failure test loads an ELF before injecting the fd snapshot failure.
     if [[ -f "$work/disk.img" ]]; then
         (cd "$work"; printf 'disk.img\n' | cpio --quiet -o -H newc >initrd.cpio)
+    elif grep -q ' kernel_text_patch_leaves_the_text_mapping_unchanged$' "$work/expected"; then
+        { printf '#![no_std]\n#[unsafe(no_mangle)]\n'; cat ../kernel/src/mm/text_target.rs; } |
+            rustc --edition 2024 --target "$AX_TARGET" --crate-type lib -O --emit=obj -o "$work/target.o" -
+        riscv64-linux-musl-objcopy -O binary -j .text.kernel_text_patch_target "$work/target.o" "$work/target.bin"
+        test -s "$work/target.bin"
+        (cd "$work"; printf 'target.bin\n' | cpio --quiet -o -H newc >initrd.cpio)
     elif grep -q ' exec_snapshot_failure_is_fatal_instead_of_a_recoverable_success$' "$work/expected"; then
         mkdir "$work/sbin"
         riscv64-linux-musl-gcc -Os -static -s -Wall -Wextra -Werror \

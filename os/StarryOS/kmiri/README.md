@@ -1,4 +1,4 @@
-# 在 KMiri 单核板运行 StarryOS
+# 在 KMiri 上运行 StarryOS
 
 从 KMiri 聚合仓库根目录执行，每次启动一个独立内核。
 
@@ -6,6 +6,7 @@
 make -C kmiri starryos TEST=check
 make -C kmiri starryos TEST=check-axtest
 make -C kmiri starryos TEST=axtest-alloc
+make -C kmiri starryos TEST=axtest-smp-alloc
 make -C kmiri starryos TEST=pid1-fault
 make -C kmiri starryos TEST=pid1-exit-thread
 ```
@@ -68,6 +69,16 @@ make -C kmiri starryos TEST=axtest-vma CASE=ordered_iteration_does_not_retain_un
 | `axtest-ebpf` / `axtest-perf` / `axtest-hooks` | 5 / 5 / 4 | 探针、性能事件、共享内存、stop_machine、tracepoint、vsock |
 | `axtest-block` | 7 | 块运行时 6 项及可写 ext4 重新挂载 |
 | `axtest-phase5` | 57 | 上述第五阶段各组，同次启动使用块设备根 |
+| `axtest-smp-alloc` / `axtest-smp-mm` / `axtest-smp-idle` | 1 / 1 / 1 | 跨核分配审计、地址空间快照、空闲核活动地址空间 |
+| `axtest-smp-perf` / `axtest-smp-text` | 2 / 1 | perf 组事件同步、内核文本映射与别名写入 |
+| `axtest-phase6` 或 `axtest-smp` | 6 | 双核，建议按以上五组分别运行 |
+
+第六阶段自动选择 `SMP=2`，解释器在 MIR 基本块之间按 0.01 的概率切换 CPU，
+种子为 0。双核编译产物存入 `target/kmiri-starry/smp2`，日志目录不变。
+校验器要求运行时确认两个 CPU 已就绪，且 CPU 1 至少处理一次 IPI。
+文本组额外依赖 `riscv64-linux-musl-objcopy`。脚本交叉编译与测试共用的目标函数，
+内核在真实 RX 映射上检查临时 RW 别名写入、读回、恢复与映射属性。函数调用执行 MIR，
+不执行 RISC-V 指令。当前只支持单页文本修补。
 
 选中块运行时或可写重新挂载用例时，需安装 e2fsprogs 的 `mke2fs`。
 脚本在本次启动的临时目录中生成 MBR 镜像，由内核从 initramfs 读取。
@@ -79,7 +90,7 @@ make -C kmiri starryos TEST=axtest-vma CASE=ordered_iteration_does_not_retain_un
 建议分组启动，按阶段选择会在同一内核中连续执行，耗时与内存峰值可能增加。
 
 `CASE` 只接受组内唯一的完整函数名，空匹配和歧义会在启动前报错。
-跨核审计在单核上会直接返回，因此未列入名单。VMA 和页面索引包含长循环，
+跨核审计只列入双核组，避免在单核上提前返回。VMA 和页面索引包含长循环，
 `phase1`、`vma`、`vma-stress`、`vma-search`、`index` 和第二至第五阶段各入口默认超时 14400 秒，
 其他入口为 600 秒。命中 `futex-deadline` 中的用例时，每个 MIR 基本块推进
 32 ns，其他运行沿用 1 ns。内核中的超时值保持不变。单项日志名为 `<TEST>-<CASE>.log`。
@@ -114,7 +125,7 @@ ELF 装载、PID 1 激活及用户事件，并读取原 `qemu-riscv64.toml` 的�
 
 ## 适配边界
 
-* 单 hart，保留内核 SMP 编译路径。使用解释器的时钟、定时器、输出控制台、
+* 默认单 hart，第六阶段使用双 hart。使用解释器的时钟、定时器、输出控制台、
   32 MiB 物理池和连续任务栈。没有串口 TTY、硬件磁盘、网卡、GPU 或其他 MMIO 设备。
 * `page_table = false` 关闭 KMiri 自身的四级硬件模型。内核仍建立 RISC-V Sv39
   页表。板级内存恒等映射，用户访问依据当前根逐级检查权限，缺页交回 StarryOS。
