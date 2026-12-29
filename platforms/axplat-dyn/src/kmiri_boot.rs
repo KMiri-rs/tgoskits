@@ -1,4 +1,4 @@
-//! Single-hart KMiri v1 firmware. The archive belongs to the interpreter.
+//! KMiri v1 firmware. The archive belongs to the interpreter.
 use core::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
 
 use ax_memory_addr::VirtAddr;
@@ -36,8 +36,8 @@ fn record() -> Option<&'static BootPayload> {
 }
 
 pub fn boot_stack_bounds(cpu: usize) -> (VirtAddr, usize) {
-    assert_eq!(cpu, 0);
-    (VirtAddr::from(0x5100000), 0x400000)
+    assert!(cpu < 2);
+    (VirtAddr::from(0x5100000 + cpu * 0x400000), 0x400000)
 }
 
 pub fn bootargs() -> Option<&'static str> {

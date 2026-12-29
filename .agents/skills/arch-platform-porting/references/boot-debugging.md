@@ -1509,3 +1509,12 @@ QEMU 或实际分配到低地址作为替代证明。见
 普通 RAM 或固件表。验证要覆盖 EL1 和 EL2 SMP、EFI 与设备树启动、晚启动次核
 首次访问每 CPU 数据；`POST_PAGING` 发布旧启动根退役只是一项前提，不替代后续
 跨核失效确认。
+
+## KMiri 双核启动
+
+StarryOS 的 `axtest-smp-alloc` 在 RISC-V 裸机目标上同时设置构建环境
+`SMP=2` 和 KMiri 的 `num_cpus = 2`。只改其中之一可能让运行时限制为单核。
+从核先在独立启动栈安装自己的 CPU 区，再切到可恢复的引导上下文，经
+`ax_plat::call_secondary_main` 进入原调度器。核对初始化屏障之后的
+`KMIRI_SMP ready=2`、分配审计的跨核握手和 `KMIRI_IPI` 分核处理次数。
+两个 CPU 的普通日志可能交错或延迟，不能以单条启动日志推断用例已执行。
