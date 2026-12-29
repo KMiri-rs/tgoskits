@@ -1047,11 +1047,16 @@ pub(super) fn prepare_runtime_address_space_switch<'pin, 'cpu>(
             // their user-to-user same-mm switch is likewise a pure no-op.
             // AArch64 is excluded because its lazy path installs the reserved
             // lower root and must restore TTBR0 on the following user switch.
-            debug_assert!(!previous_selected.is_none());
-            debug_assert!(
-                runtime_address_space(previous_selected)
-                    .is_ok_and(|selected| same_logical_address_space(previous, selected))
-            );
+            // A kernel thread has no selected mm, but may retain this
+            // CPU's loaded mm lazily until the next user task resumes.
+            if previous_selected.is_none() {
+                debug_assert!(ACTIVE_MM_IS_LAZY.read_current(pin));
+            } else {
+                debug_assert!(
+                    runtime_address_space(previous_selected)
+                        .is_ok_and(|selected| same_logical_address_space(previous, selected))
+                );
+            }
             debug_assert_ne!(previous.active_leases.load(Ordering::Acquire), 0);
             debug_assert!(
                 previous.cpu_state.active_mask() & AddressSpaceCpuState::cpu_bit(cpu_id) != 0
