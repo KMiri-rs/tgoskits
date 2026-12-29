@@ -1,6 +1,6 @@
 //! Interrupt request (IRQ) handling.
 
-use core::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
+use core::sync::atomic::{AtomicPtr, AtomicU32, AtomicUsize, Ordering};
 
 use ax_lazyinit::OnceLock;
 pub use irq_framework::{
@@ -74,7 +74,7 @@ pub fn IrqNumber(raw: usize) -> Result<IrqId, IrqError> {
 /// Raw synchronous cross-CPU call used by the IRQ registry.
 pub type RunOnCpuSync = unsafe fn(usize, unsafe fn(*mut ()), *mut ()) -> Result<(), IrqError>;
 
-static RUN_ON_CPU_SYNC: AtomicUsize = AtomicUsize::new(0);
+static RUN_ON_CPU_SYNC: AtomicPtr<()> = AtomicPtr::new(core::ptr::null_mut());
 
 #[cfg(target_arch = "riscv64")]
 struct HostIrqReservations {
@@ -110,7 +110,7 @@ pub fn init_host_irq_reservations(
 
 /// Installs the runtime-provided synchronous cross-CPU call implementation.
 pub fn set_run_on_cpu_sync(run_on_cpu_sync: RunOnCpuSync) {
-    RUN_ON_CPU_SYNC.store(run_on_cpu_sync as usize, Ordering::Release);
+    RUN_ON_CPU_SYNC.store(run_on_cpu_sync as *mut (), Ordering::Release);
 }
 
 /// Runs a raw thunk synchronously on the requested CPU.
@@ -168,11 +168,13 @@ impl IrqOps for PlatIrqOps {
             Ok(())
         } else {
             let run_on_cpu_sync = RUN_ON_CPU_SYNC.load(Ordering::Acquire);
-            if run_on_cpu_sync == 0 {
+            if run_on_cpu_sync.is_null() {
                 return Err(IrqError::Unsupported);
             }
+            // SAFETY: the only non-null value is a RunOnCpuSync pointer
+            // published by set_run_on_cpu_sync, retaining its provenance.
             let run_on_cpu_sync =
-                unsafe { core::mem::transmute::<usize, RunOnCpuSync>(run_on_cpu_sync) };
+                unsafe { core::mem::transmute::<*mut (), RunOnCpuSync>(run_on_cpu_sync) };
             unsafe { run_on_cpu_sync(cpu.0, f, arg) }
         }
     }
