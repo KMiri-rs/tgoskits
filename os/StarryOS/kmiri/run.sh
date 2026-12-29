@@ -26,14 +26,19 @@ if [[ $test_name == check* ]]; then
     exec cargo check "${args[@]}"
 fi
 
-mkdir -p "$CARGO_TARGET_DIR"
+log_dir=$CARGO_TARGET_DIR
+mkdir -p "$log_dir"
 work=$(mktemp -d "$CARGO_TARGET_DIR/$test_name.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 if [[ $mode == test ]]; then
     export KMIRI_TEST_WORK="$work"
     export CARGO_TARGET_RISCV64GC_UNKNOWN_NONE_ELF_RUNNER="$PWD/test-runner.sh"
     group=${test_name#axtest-}
-    case "$group" in phase6|smp|smp-*) export SMP=2 ;; esac
+    # A change in SMP rebuilds ax-hal with the same Cargo filenames.
+    # A concurrent single-hart runner must keep its original dependencies.
+    case "$group" in
+        phase6|smp|smp-*) export SMP=2 CARGO_TARGET_DIR="$log_dir/smp2" ;;
+    esac
     # Long tree walks, memory pressure and scheduler tests run under MIR.
     case "$group" in
         phase1|vma|vma-stress|vma-search|index|\
@@ -103,9 +108,9 @@ log="$work/console.log"
 # A fatal PID 1 signal reaches the panic power-off path (status 1).
 status=0
 timeout "${KMIRI_TIMEOUT:-600}" cargo miri "$mode" --manifest-path "$root/os/StarryOS/$package/Cargo.toml" "${args[@]}" 2>&1 | tee "$log" || status=$?
-cp "$log" "$CARGO_TARGET_DIR/$test_name.log"
+cp "$log" "$log_dir/$test_name.log"
 if [[ -e miri_diagnostics.txt ]]; then
-    cp miri_diagnostics.txt "$CARGO_TARGET_DIR/$test_name.diagnostics.txt"
+    cp miri_diagnostics.txt "$log_dir/$test_name.diagnostics.txt"
 fi
 if [[ $mode == test ]]; then
     [[ $status == 0 ]] || exit "$status"
