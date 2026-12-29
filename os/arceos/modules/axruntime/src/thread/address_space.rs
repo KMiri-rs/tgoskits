@@ -1234,14 +1234,16 @@ pub(super) fn release_current_active_address_space() {
 }
 
 pub(super) fn destroy_runtime_address_space(
-    address_space: AddressSpaceHandle,
+    handle: AddressSpaceHandle,
 ) -> AddressSpaceDestroyOutcome {
-    let address_space = runtime_address_space(address_space)
+    let address_space = runtime_address_space(handle)
         .unwrap_or_else(|_| panic!("address-space destruction received an invalid owning handle"));
     if address_space.active_leases.load(Ordering::Acquire) != 0 {
         return AddressSpaceDestroyOutcome::Active;
     }
-    let raw = address_space as *const RuntimeAddressSpace as *mut RuntimeAddressSpace;
+    // Recover the provenance exposed by Box::into_raw at creation. The shared
+    // borrow used to check leases cannot authorize dropping the whole box.
+    let raw = ptr::with_exposed_provenance_mut::<RuntimeAddressSpace>(handle.into_raw());
     // SAFETY: the caller owns the unique AddressSpaceToken destruction right,
     // and the zero active count proves no CPU retains a borrowed pointer.
     drop(unsafe { Box::from_raw(raw) });
