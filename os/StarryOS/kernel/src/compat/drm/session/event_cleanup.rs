@@ -197,7 +197,9 @@ mod tests {
 
     #[repr(C)]
     struct FenceOwner {
-        fence: DmaFence,
+        // Signaling may mutate the embedded C record while a test is
+        // waiting on the observation fields in the same allocation.
+        fence: core::cell::UnsafeCell<DmaFence>,
         released: Arc<Released>,
         arms: AtomicUsize,
         entered: AtomicBool,
@@ -266,7 +268,7 @@ mod tests {
         };
         // SAFETY: DMA-fence records are zero-valid before their explicit init.
         let owner = Box::new(FenceOwner {
-            fence: unsafe { core::mem::zeroed() },
+            fence: core::cell::UnsafeCell::new(unsafe { core::mem::zeroed() }),
             released: released.clone(),
             arms: AtomicUsize::new(0),
             entered: AtomicBool::new(false),
