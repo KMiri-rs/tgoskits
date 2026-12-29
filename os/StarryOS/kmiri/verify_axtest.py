@@ -49,10 +49,16 @@ def verify(label, expected, console):
         for name in names
     )
     root = "Block" if disk else "Memory"
-    for event in ("global allocator initialized", f"host root selected: {root}", "Primary CPU 0 init OK"):
+    dual = label.startswith(("axtest-smp", "axtest-phase6"))
+    # CPU log messages can be deferred while the second scheduler comes up.
+    # The entry checks the CPU count after the runtime initialization barrier.
+    ready = "KMIRI_SMP ready=2" if dual else "Primary CPU 0 init OK"
+    for event in ("global allocator initialized", f"host root selected: {root}", ready):
         _, found, log = log.partition(event)
         if not found:
             sys.exit(f"Missing or out-of-order kernel event: {event}")
+    if dual and not re.search(r"^KMIRI_IPI cpu0=\d+ cpu1=\d+$", log, re.M):
+        sys.exit("Missing IPI dispatch counters")
     verify_block(names, log)
     events = [f"AXTEST_BEGIN total={count}", "KTAP version 1", f"1..{count}"]
     cases = re.findall(r"^AXTEST_CASE .*", log, re.M)

@@ -315,3 +315,8 @@ phase5 block axtest_kernel::block_runtime_axtest block_runtime_multi_block_conti
 phase5 block axtest_kernel::block_runtime_axtest block_runtime_multi_descriptor_contiguous_read_write
 phase5 block axtest_kernel::block_runtime_axtest block_runtime_async_mixed_read_write
 phase5 block axtest_kernel::syscall::fs::mount::tests writable_remount_preserves_concurrent_file_admission
+phase6 smp-alloc axtest_kernel::alloc_audit_axtest scope_ending_on_one_cpu_keeps_counting_on_another
+phase6 smp-mm axtest_kernel::task::process_memory::axtests memory_owner_replacement_preserves_pinned_snapshot
+phase6 smp-idle axtest_kernel::thread_lifecycle_axtest idle_cpu_cycle_rejection_retains_active_mm
+phase6 smp-perf axtest_kernel::perf::sw::tests cpu_group_disable_waits_for_member_enable_publication
+phase6 smp-perf axtest_kernel::perf::sw::tests group_disable_cannot_split_group_enable

@@ -59,6 +59,11 @@ mod kmiri {
             assert_eq!(count, 1, "ambiguous KMiri axtest selection");
         }
 
+        let dual = group == "phase6" || group == "smp" || group.starts_with("smp-");
+        if dual {
+            assert_eq!(ax_hal::cpu_num(), 2);
+            ax_std::println!("KMIRI_SMP ready=2");
+        }
         super::init_kernel_test_services();
         let summary = axtest::init()
             .set_printer(|args| {
@@ -68,6 +73,9 @@ mod kmiri {
             .run_tests();
         assert_eq!(summary.total, count);
         assert_eq!(summary.passed, count);
+        if dual {
+            ax_std::println!("KMIRI_IPI cpu0={} cpu1={}", arch::ipis(0), arch::ipis(1));
+        }
         axtest::axtest_println!("AXTEST_SUITE_OK");
         arch::PASSED.store(true, core::sync::atomic::Ordering::Release);
         ax_std::os::arceos::api::sys::ax_terminate()

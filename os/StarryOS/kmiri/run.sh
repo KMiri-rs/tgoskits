@@ -33,6 +33,7 @@ if [[ $mode == test ]]; then
     export KMIRI_TEST_WORK="$work"
     export CARGO_TARGET_RISCV64GC_UNKNOWN_NONE_ELF_RUNNER="$PWD/test-runner.sh"
     group=${test_name#axtest-}
+    case "$group" in phase6|smp|smp-*) export SMP=2 ;; esac
     # Long tree walks, memory pressure and scheduler tests run under MIR.
     case "$group" in
         phase1|vma|vma-stress|vma-search|index|\
@@ -57,6 +58,10 @@ if [[ $mode == test ]]; then
         sed 's/^nanos_per_basic_block = .*/nanos_per_basic_block = 32/' kmiri.toml >>"$work/kmiri.toml"
     else
         cat kmiri.toml >>"$work/kmiri.toml"
+    fi
+    if [[ $SMP == 2 ]]; then
+        sed -i -e '/^num_cpus = 1/cnum_cpus = 2\nswitch_rate = 0.01\nseed = 0' "$work/kmiri.toml"
+        printf '\n[[kalloc]]\nname = "SecondaryStacks"\nbase_addr = 0x5500000\nsize = 0x500000\nalign = 0x1000\n' >>"$work/kmiri.toml"
     fi
     cat axtest.toml >>"$work/kmiri.toml"
     # The exec failure test loads an ELF before injecting the fd snapshot failure.
