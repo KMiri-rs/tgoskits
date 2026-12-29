@@ -39,11 +39,17 @@ if [[ $mode == test ]]; then
         phase2|cow|cow-*|shared|fd|pipe|pipe-*|\
         phase3|aspace|lifecycle|lifecycle-*|syscall|syscall-*|process|process-*|thread|thread-*|\
         phase4|epoll|futex|futex-*|timer|timer-*|pseudofs|pseudofs-*|\
-        phase5|drm|drm-*|ebpf|perf|access|swap|advice|mutation|page-cache|hooks)
+        phase5|block|drm|drm-*|ebpf|perf|access|swap|advice|mutation|page-cache|hooks)
             : "${KMIRI_TIMEOUT:=14400}" ;;
     esac
     python3 verify_axtest.py select "$group" "${CASE:-}" >"$work/expected"
-    printf 'cmdline = "quiet axtest=%s"\n' "$group${CASE:+:$CASE}" >"$work/kmiri.toml"
+    extra=""
+    if grep -Eq '^axtest_kernel::block_runtime_axtest | writable_remount_preserves_concurrent_file_admission$' "$work/expected"; then
+        builder="$PWD/scratch.py"
+        extra=" $(cd "$work" && python3 "$builder")"
+        [[ "$extra" == *kmiri.scratch* ]] || exit 1
+    fi
+    printf 'cmdline = "quiet axtest=%s%s"\n' "$group${CASE:+:$CASE}" "$extra" >"$work/kmiri.toml"
     test_name="${test_name}${CASE:+-$CASE}"
     # Deadline tests intentionally let 200 ms elapse before reparking.
     # Advance virtual time faster while keeping all kernel deadlines intact.
@@ -54,7 +60,9 @@ if [[ $mode == test ]]; then
     fi
     cat axtest.toml >>"$work/kmiri.toml"
     # The exec failure test loads an ELF before injecting the fd snapshot failure.
-    if grep -q ' exec_snapshot_failure_is_fatal_instead_of_a_recoverable_success$' "$work/expected"; then
+    if [[ -f "$work/disk.img" ]]; then
+        (cd "$work"; printf 'disk.img\n' | cpio --quiet -o -H newc >initrd.cpio)
+    elif grep -q ' exec_snapshot_failure_is_fatal_instead_of_a_recoverable_success$' "$work/expected"; then
         mkdir "$work/sbin"
         riscv64-linux-musl-gcc -Os -static -s -Wall -Wextra -Werror \
             "$root/test-suit/starryos/qemu/standard/pid1-exit-thread/init/src/main.c" -o "$work/sbin/init"

@@ -22,7 +22,7 @@ PATH 或 `tgoskits/target/riscv64-linux-musl-cross/bin`。默认从相邻的
 
 `check-axtest` 对独立目标 `starry-kernel --test axtest_kernel` 做类型检查。
 `axtest-*` 用 `cargo miri test` 启动该目标，保留 `harness = false`，
-启用 `axtest` 特性和 `cfg(axtest)`。内核解包 newc 归档并建立内存根。
+启用 `axtest` 特性和 `cfg(axtest)`。内核解包 newc 归档，默认建立内存根。
 通常使用空归档。选中 `exec_snapshot_failure_is_fatal_instead_of_a_recoverable_success`
 时，脚本把 `pid1-exit-thread` 的静态 ELF 放在 `/sbin/init`，供原测试调用
 `do_execve`。用例在系统调用边界检查快照失败，不执行用户指令。
@@ -62,13 +62,25 @@ make -C kmiri starryos TEST=axtest-vma CASE=ordered_iteration_does_not_retain_un
 | `axtest-timer` | 15 | `timer-interval`（7）、`timer-posix`（7）、`timer-fd`（1） |
 | `axtest-pseudofs` | 13 | `pseudofs-proc`（6）、`pseudofs-dev`（5）、`pseudofs-usb`（2） |
 | `axtest-phase4` | 59 | 等待与唤醒、定时器、伪文件系统 |
+| `axtest-access` / `axtest-swap` / `axtest-advice` | 2 / 3 / 2 | 内存访问、压缩换页、大页策略 |
+| `axtest-mutation` / `axtest-page-cache` | 9 / 3 | 映射变更、文件后端和页表锁 |
+| `axtest-drm` | 17 | `drm-event`（5）、`drm-lock`（6）、`drm-sync`（4）、`drm-wait`（2） |
+| `axtest-ebpf` / `axtest-perf` / `axtest-hooks` | 5 / 5 / 4 | 探针、性能事件、共享内存、stop_machine、tracepoint、vsock |
+| `axtest-block` | 7 | 块运行时 6 项及可写 ext4 重新挂载 |
+| `axtest-phase5` | 57 | 上述第五阶段各组，同次启动使用块设备根 |
+
+选中块运行时或可写重新挂载用例时，需安装 e2fsprogs 的 `mke2fs`。
+脚本在本次启动的临时目录中生成 MBR 镜像，由内核从 initramfs 读取。
+单队列软件块设备通过原有块运行时提交和回收请求，使用软件通知完成，
+不访问宿主块设备。LBA 8 到 71 用于写入和恢复，ext4 从 LBA 72 开始。
+校验器要求内核选择块设备根，拒绝跳过读写和缺少实际完成记录的结果。
 
 每行名单记录阶段、分组、模块路径和函数名。子组同样使用 `axtest-` 前缀。
 建议分组启动，按阶段选择会在同一内核中连续执行，耗时与内存峰值可能增加。
 
 `CASE` 只接受组内唯一的完整函数名，空匹配和歧义会在启动前报错。
 跨核审计在单核上会直接返回，因此未列入名单。VMA 和页面索引包含长循环，
-`phase1`、`vma`、`vma-stress`、`vma-search`、`index` 和第二至第四阶段各入口默认超时 14400 秒，
+`phase1`、`vma`、`vma-stress`、`vma-search`、`index` 和第二至第五阶段各入口默认超时 14400 秒，
 其他入口为 600 秒。命中 `futex-deadline` 中的用例时，每个 MIR 基本块推进
 32 ns，其他运行沿用 1 ns。内核中的超时值保持不变。单项日志名为 `<TEST>-<CASE>.log`。
 
@@ -103,7 +115,7 @@ ELF 装载、PID 1 激活及用户事件，并读取原 `qemu-riscv64.toml` 的�
 ## 适配边界
 
 * 单 hart，保留内核 SMP 编译路径。使用解释器的时钟、定时器、输出控制台、
-  32 MiB 物理池和连续任务栈。没有串口 TTY、磁盘、网卡、GPU 或其他 MMIO 设备。
+  32 MiB 物理池和连续任务栈。没有串口 TTY、硬件磁盘、网卡、GPU 或其他 MMIO 设备。
 * `page_table = false` 关闭 KMiri 自身的四级硬件模型。内核仍建立 RISC-V Sv39
   页表。板级内存恒等映射，用户访问依据当前根逐级检查权限，缺页交回 StarryOS。
   不模拟缓存和 ASID。用户脚本的成功访问目前只支持单页恒等映射。
