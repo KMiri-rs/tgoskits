@@ -293,17 +293,17 @@ mod tests {
     struct Files {
         dev: *mut DrmDevice,
         file: *mut DrmFile,
-        _driver: Box<DrmDriver>,
+        _driver: Arc<DrmDriver>,
     }
 
     impl Files {
         fn new() -> Self {
             crate::compat::drm::runtime::init().unwrap();
             // SAFETY: The driver is primitive flags and optional pointers.
-            let driver = Box::new(unsafe { core::mem::zeroed::<DrmDriver>() });
+            let driver = Arc::new(unsafe { core::mem::zeroed::<DrmDriver>() });
             // SAFETY: Retain the driver through the device's final release.
             unsafe {
-                let dev = drm_dev_alloc(&*driver, ptr::null_mut());
+                let dev = drm_dev_alloc(Arc::as_ptr(&driver), ptr::null_mut());
                 assert!(!dev.is_null());
                 let file = drm_file_alloc((*dev).primary);
                 assert!(!file.is_null());
