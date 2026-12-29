@@ -14,7 +14,7 @@ use riscv::{
     register::sstatus::{Sstatus, XLEN},
 };
 #[cfg(all(miri, target_os = "none"))]
-mod kmiri;
+pub(crate) mod kmiri;
 #[cfg(not(all(miri, target_os = "none")))]
 use riscv::{
     interrupt::{Trap, supervisor::Interrupt as I},

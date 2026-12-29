@@ -90,3 +90,91 @@ impl UserContext {
         }
     }
 }
+
+use core::sync::atomic::{AtomicU32, Ordering};
+
+use crate::{
+    interrupt,
+    user_access::{UserAccessError, UserAtomicError, UserAtomicU32Op},
+};
+
+// Keep the single hart on the same root through the walk and the access.
+// A missing or disallowed mapping is a nofault miss, never a demand fault.
+unsafe fn with_word(
+    addr: usize,
+    write: bool,
+    access: impl FnOnce(&AtomicU32) -> u32,
+) -> Option<u32> {
+    if !addr.is_multiple_of(4) {
+        return None;
+    }
+    let enabled = interrupt::irqs_enabled();
+    interrupt::disable_irqs();
+    let result = translate(addr, write).map(|pa| {
+        // SAFETY: the caller owns the active user mapping. An aligned word
+        // cannot straddle pages and its frame stays installed with IRQs off.
+        let word = unsafe { AtomicU32::from_ptr(core::ptr::with_exposed_provenance_mut(pa)) };
+        access(word)
+    });
+    if enabled {
+        interrupt::enable_irqs();
+    }
+    result
+}
+
+/// Reads a user word without resolving page faults.
+///
+/// # Safety
+/// The current task must own the active user mapping for the access.
+pub unsafe fn user_read_u32(address: *const u32) -> Result<u32, UserAccessError> {
+    // SAFETY: the caller supplies the current user address space.
+    unsafe { with_word(address.addr(), false, |word| word.load(Ordering::Relaxed)) }
+        .ok_or(UserAccessError::Fault)
+}
+
+/// Emulates a RISC-V acquire-release word AMO on the translated frame.
+///
+/// # Safety
+/// The current task must own the active user mapping for the access.
+pub unsafe fn user_atomic_u32(
+    address: *mut u32,
+    operation: UserAtomicU32Op,
+    argument: u32,
+) -> Result<u32, UserAtomicError> {
+    // SAFETY: the caller supplies the current user address space.
+    unsafe {
+        with_word(address.addr(), true, |word| match operation {
+            UserAtomicU32Op::Set => word.swap(argument, Ordering::AcqRel),
+            UserAtomicU32Op::Add => word.fetch_add(argument, Ordering::AcqRel),
+            UserAtomicU32Op::Or => word.fetch_or(argument, Ordering::AcqRel),
+            UserAtomicU32Op::AndNot => word.fetch_and(!argument, Ordering::AcqRel),
+            UserAtomicU32Op::Xor => word.fetch_xor(argument, Ordering::AcqRel),
+        })
+    }
+    .ok_or(UserAtomicError::Fault)
+}
+
+/// Returns the observed word. A failed comparison needs only read permission.
+///
+/// # Safety
+/// The current task must own the active user mapping for the access.
+pub unsafe fn user_cmpxchg_u32(
+    address: *mut u32,
+    expected: u32,
+    replacement: u32,
+) -> Result<u32, UserAtomicError> {
+    // LR precedes the conditional store, even on a read-only mapping.
+    // SAFETY: the caller supplies the current user address space.
+    let observed = unsafe { user_read_u32(address) }.map_err(|_| UserAtomicError::Fault)?;
+    if observed != expected {
+        return Ok(observed);
+    }
+    // SAFETY: recheck the translation and value after the IRQ window.
+    unsafe {
+        with_word(address.addr(), true, |word| {
+            word.compare_exchange(expected, replacement, Ordering::AcqRel, Ordering::Acquire)
+                .unwrap_or_else(|current| current)
+        })
+    }
+    .ok_or(UserAtomicError::Fault)
+}
