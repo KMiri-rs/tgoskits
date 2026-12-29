@@ -2664,6 +2664,12 @@ mod tests {
         assert_eq!(allocator.next, allocator.capacity);
     }
 
+    // These leases exercise the mask and retirement protocol without
+    // running a remote worker. Prefer the original nonzero slot when present.
+    fn activation_cpu() -> usize {
+        2.min(ax_runtime::hal::cpu_num() - 1)
+    }
+
     #[axtest::axtest]
     fn activation_and_mutation_share_active_cpu_mask() {
         let aspace = Arc::new(Mutex::new(
@@ -2696,8 +2702,9 @@ mod tests {
         assert!(Arc::ptr_eq(&mutation_targets, &handle.inner.active_mask));
         drop(aspace);
 
-        let activation = handle.activation(2).unwrap();
-        assert_eq!(mutation_targets.load(Ordering::Acquire), 1usize << 2);
+        let cpu = activation_cpu();
+        let activation = handle.activation(cpu).unwrap();
+        assert_eq!(mutation_targets.load(Ordering::Acquire), 1usize << cpu);
 
         activation.release_after_kernel_switch();
         assert_eq!(mutation_targets.load(Ordering::Acquire), 0);
@@ -2733,7 +2740,8 @@ mod tests {
         }
 
         let pin = handle.pin().unwrap();
-        let activation = handle.activation(2).unwrap();
+        let cpu = activation_cpu();
+        let activation = handle.activation(cpu).unwrap();
         assert_eq!(
             pin.handle_page_fault_result(start, PageFaultFlags::WRITE | PageFaultFlags::USER,),
             FaultResult::Handled
@@ -2769,7 +2777,8 @@ mod tests {
             AddrSpace::new_empty(ax_memory_addr::VirtAddr::from_usize(0x1000), 0x1000).unwrap(),
         ));
         let handle = MmHandle::from_arc(aspace.clone()).unwrap();
-        let activation = handle.activation(2).unwrap();
+        let cpu = activation_cpu();
+        let activation = handle.activation(cpu).unwrap();
 
         let mutation = aspace.lock().prepare_mutation();
         activation.release_after_kernel_switch();
@@ -2794,7 +2803,8 @@ mod tests {
             AddrSpace::new_empty(ax_memory_addr::VirtAddr::from_usize(0x1000), 0x1000).unwrap(),
         ));
         let handle = MmHandle::from_arc(aspace.clone()).unwrap();
-        let activation = handle.activation(2).unwrap();
+        let cpu = activation_cpu();
+        let activation = handle.activation(cpu).unwrap();
         let root = handle.installed().root;
 
         assert!(is_address_space_live(handle.id()));
@@ -2802,7 +2812,7 @@ mod tests {
         assert_eq!(handle.state(), MmState::Retiring);
         assert!(!is_address_space_live(handle.id()));
         assert_eq!(handle.installed().root, root);
-        assert_eq!(handle.cpu_state().active_cpus, 1usize << 2);
+        assert_eq!(handle.cpu_state().active_cpus, 1usize << cpu);
         assert_ne!(aspace.lock().materialized_root().as_usize(), 0);
 
         // No new owner release or unrelated scheduler event is needed to
@@ -2812,7 +2822,7 @@ mod tests {
         retry_lazy_cpu_reclaim(usize::MAX);
         assert!(handle.inner.lazy_reclaim_link.lock_irqsave().queued);
         assert_eq!(handle.state(), MmState::Retiring);
-        assert_eq!(handle.active_cpu_mask(), 1 << 2);
+        assert_eq!(handle.active_cpu_mask(), 1 << cpu);
 
         activation.release_after_kernel_switch();
         assert_eq!(handle.state(), MmState::Retired);
@@ -2843,10 +2853,11 @@ mod tests {
             Err(RmapMmLookupError::Busy)
         ));
 
+        let cpu = activation_cpu();
         let activation = pin
-            .activation_for_switch(2)
+            .activation_for_switch(cpu)
             .expect("a pinned exit continuation must remain schedulable while retiring");
-        assert_eq!(handle.active_cpu_mask(), 1usize << 2);
+        assert_eq!(handle.active_cpu_mask(), 1usize << cpu);
         activation.release_after_kernel_switch();
 
         drop(pin);
