@@ -33,9 +33,12 @@ if [[ $mode == test ]]; then
     export KMIRI_TEST_WORK="$work"
     export CARGO_TARGET_RISCV64GC_UNKNOWN_NONE_ELF_RUNNER="$PWD/test-runner.sh"
     group=${test_name#axtest-}
-    # The original VMA and COW stress tests perform thousands of tree walks.
+    # Long tree walks, memory pressure and scheduler tests run under MIR.
     case "$group" in
-        phase1|vma|vma-stress|vma-search|index|phase2|cow|cow-*|shared|fd|pipe|pipe-*) : "${KMIRI_TIMEOUT:=14400}" ;;
+        phase1|vma|vma-stress|vma-search|index|\
+        phase2|cow|cow-*|shared|fd|pipe|pipe-*|\
+        phase3|aspace|lifecycle|lifecycle-*|syscall|syscall-*|process|process-*|thread|thread-*)
+            : "${KMIRI_TIMEOUT:=14400}" ;;
     esac
     python3 verify_axtest.py select "$group" "${CASE:-}" >"$work/expected"
     printf 'cmdline = "quiet axtest=%s"\n' "$group${CASE:+:$CASE}" >"$work/kmiri.toml"
