@@ -37,13 +37,21 @@ if [[ $mode == test ]]; then
     case "$group" in
         phase1|vma|vma-stress|vma-search|index|\
         phase2|cow|cow-*|shared|fd|pipe|pipe-*|\
-        phase3|aspace|lifecycle|lifecycle-*|syscall|syscall-*|process|process-*|thread|thread-*)
+        phase3|aspace|lifecycle|lifecycle-*|syscall|syscall-*|process|process-*|thread|thread-*|\
+        phase4|epoll|futex|futex-*|timer|timer-*|pseudofs|pseudofs-*)
             : "${KMIRI_TIMEOUT:=14400}" ;;
     esac
     python3 verify_axtest.py select "$group" "${CASE:-}" >"$work/expected"
     printf 'cmdline = "quiet axtest=%s"\n' "$group${CASE:+:$CASE}" >"$work/kmiri.toml"
     test_name="${test_name}${CASE:+-$CASE}"
-    cat kmiri.toml axtest.toml >>"$work/kmiri.toml"
+    # Deadline tests intentionally let 200 ms elapse before reparking.
+    # Advance virtual time faster while keeping all kernel deadlines intact.
+    if grep -Eq '_(timed|deadline)_repark_' "$work/expected"; then
+        sed 's/^nanos_per_basic_block = .*/nanos_per_basic_block = 32/' kmiri.toml >>"$work/kmiri.toml"
+    else
+        cat kmiri.toml >>"$work/kmiri.toml"
+    fi
+    cat axtest.toml >>"$work/kmiri.toml"
     # The exec failure test loads an ELF before injecting the fd snapshot failure.
     if grep -q ' exec_snapshot_failure_is_fatal_instead_of_a_recoverable_success$' "$work/expected"; then
         mkdir "$work/sbin"

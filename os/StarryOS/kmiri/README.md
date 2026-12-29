@@ -57,14 +57,20 @@ make -C kmiri starryos TEST=axtest-vma CASE=ordered_iteration_does_not_retain_un
 | `axtest-thread` | 13 | `thread-sched`（10）、`thread-switch`（3） |
 | `axtest-syscall` | 18 | `syscall-fs`（5）、`syscall-mount`（6）、`syscall-task`（7） |
 | `axtest-phase3` | 89 | 地址空间、进程、线程与系统调用，地址选择仍归第一阶段 |
+| `axtest-epoll` | 7 | 嵌套监听、锁外析构、延迟唤醒 |
+| `axtest-futex` | 24 | `futex-core`（10）、`futex-repark`（10）、`futex-deadline`（3）、`futex-syscall`（1） |
+| `axtest-timer` | 15 | `timer-interval`（7）、`timer-posix`（7）、`timer-fd`（1） |
+| `axtest-pseudofs` | 13 | `pseudofs-proc`（6）、`pseudofs-dev`（5）、`pseudofs-usb`（2） |
+| `axtest-phase4` | 59 | 等待与唤醒、定时器、伪文件系统 |
 
 每行名单记录阶段、分组、模块路径和函数名。子组同样使用 `axtest-` 前缀。
 建议分组启动，按阶段选择会在同一内核中连续执行，耗时与内存峰值可能增加。
 
 `CASE` 只接受组内唯一的完整函数名，空匹配和歧义会在启动前报错。
 跨核审计在单核上会直接返回，因此未列入名单。VMA 和页面索引包含长循环，
-`phase1`、`vma`、`vma-stress`、`vma-search`、`index` 和第二、三阶段各入口默认超时 14400 秒，
-其他入口为 600 秒。单项日志名为 `<TEST>-<CASE>.log`。
+`phase1`、`vma`、`vma-stress`、`vma-search`、`index` 和第二至第四阶段各入口默认超时 14400 秒，
+其他入口为 600 秒。命中 `futex-deadline` 中的用例时，每个 MIR 基本块推进
+32 ns，其他运行沿用 1 ns。内核中的超时值保持不变。单项日志名为 `<TEST>-<CASE>.log`。
 
 `verify_axtest.py` 按名单核对启动顺序、KTAP 计划、每个函数的具名成功记录、
 汇总和 `AXTEST_SUITE_OK`。解释器必须以状态 0 退出。未执行、跳过或重复执行
@@ -101,8 +107,8 @@ ELF 装载、PID 1 激活及用户事件，并读取原 `qemu-riscv64.toml` 的�
 * `page_table = false` 关闭 KMiri 自身的四级硬件模型。内核仍建立 RISC-V Sv39
   页表。板级内存恒等映射，用户访问依据当前根逐级检查权限，缺页交回 StarryOS。
   不模拟缓存和 ASID。用户脚本的成功访问目前只支持单页恒等映射。
-  内核的 nofault 用户同步字操作可翻译非恒等映射并检查读写权限。普通用户缓冲区、
-  跨页复制和完整用户程序仍需扩展。
+  内核的 nofault 用户同步字操作可翻译非恒等映射并检查读写权限。内核读写用户缓冲区时
+  分页翻译，缺页由原内核处理。用户脚本和完整用户程序的执行范围不变。
 * 解释器没有原生帧指针、跳转指令修补及 C 可变参数调用。信号返回页按原指令
   编码提供，原生静态键修补和模块打印回调初始化只在硬件路径执行。
 * 两个用例不能代表整个 system、OpenRC 或多核套件。
