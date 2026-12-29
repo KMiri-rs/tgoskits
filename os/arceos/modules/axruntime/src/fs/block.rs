@@ -262,6 +262,9 @@ fn task_error_to_block_error(error: TaskError) -> BlockError {
     }
 }
 
+#[cfg(all(miri, target_os = "none", target_arch = "riscv64"))]
+mod kmiri;
+
 struct RuntimeBlockIrqRegistrar;
 
 struct RuntimeBlockIrqRegistration {
@@ -306,6 +309,10 @@ impl BlockIrqRegistrar for RuntimeBlockIrqRegistrar {
         cpu: usize,
         mut action: BlockIrqAction,
     ) -> BlockResult<Box<dyn BlockIrqRegistration>> {
+        #[cfg(all(miri, target_os = "none", target_arch = "riscv64"))]
+        if irq == kmiri::IRQ {
+            return kmiri::register(action);
+        }
         let request = ax_hal::irq::IrqRequest::new(move |_context| match action.run() {
             BlockIrqOutcome::Unhandled => ax_hal::irq::IrqReturn::Unhandled,
             BlockIrqOutcome::Handled => ax_hal::irq::IrqReturn::Handled,
@@ -409,8 +416,23 @@ pub(super) fn init(bootargs: Option<&str>) {
     } else {
         ax_fs_ng::root::AutomaticFilesystems::All
     };
+    let devices = take_rdif_block_devices();
+    #[cfg(all(miri, target_os = "none", target_arch = "riscv64"))]
+    let devices = if bootargs.is_some_and(|args| {
+        args.split_ascii_whitespace()
+            .any(|arg| arg == "kmiri.scratch")
+    }) {
+        let fs = memory.as_ref().expect("KMiri scratch disk archive");
+        let context =
+            ax_fs_ng::vfs::FsContext::new(Mountpoint::new_root(fs).root_location()).unwrap();
+        alloc::vec![kmiri::device(
+            context.read("/disk.img").expect("KMiri scratch disk")
+        )]
+    } else {
+        devices
+    };
     let kind = ax_fs_ng::root::init_root_from_rdif_sources(
-        take_rdif_block_devices(),
+        devices,
         take_rdif_block_groups(),
         bootargs,
         match memory {
