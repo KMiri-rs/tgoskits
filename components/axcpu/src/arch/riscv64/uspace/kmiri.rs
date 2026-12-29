@@ -175,3 +175,77 @@ pub unsafe fn user_cmpxchg_u32(
     }
     .ok_or(UserAtomicError::Fault)
 }
+
+/// Copies into a kernel buffer, returning the uncopied byte count.
+///
+/// # Safety
+/// The caller must validate the user range and supply a writable kernel
+/// buffer of at least `size` bytes disjoint from the source.
+pub unsafe fn copy_from_user(dst: *mut u8, src: *const u8, size: usize) -> usize {
+    copy_pages(src.addr(), size, false, |offset, pa, len| {
+        // SAFETY: the translated page is readable and the caller owns dst.
+        unsafe {
+            core::ptr::copy_nonoverlapping(
+                core::ptr::with_exposed_provenance(pa),
+                dst.add(offset),
+                len,
+            )
+        }
+    })
+}
+
+/// Copies from a kernel buffer, returning the uncopied byte count.
+///
+/// # Safety
+/// The caller must validate the user range and supply a readable kernel
+/// buffer of at least `size` bytes disjoint from the destination.
+pub unsafe fn copy_to_user(dst: *mut u8, src: *const u8, size: usize) -> usize {
+    copy_pages(dst.addr(), size, true, |offset, pa, len| {
+        // SAFETY: the translated page is writable and the caller owns src.
+        unsafe {
+            core::ptr::copy_nonoverlapping(
+                src.add(offset),
+                core::ptr::with_exposed_provenance_mut(pa),
+                len,
+            )
+        }
+    })
+}
+
+fn copy_pages(
+    start: usize,
+    size: usize,
+    write: bool,
+    mut copy: impl FnMut(usize, usize, usize),
+) -> usize {
+    let mut offset = 0;
+    while offset < size {
+        let Some(addr) = start.checked_add(offset) else {
+            break;
+        };
+        let len = (size - offset).min(4096 - (addr & 4095));
+        let enabled = interrupt::irqs_enabled();
+        interrupt::disable_irqs();
+        // No other task on this hart can change the mapping between the
+        // walk and the copy. A fault handler may sleep, so walk again after it.
+        let handled = if let Some(pa) = translate(addr, write) {
+            copy(offset, pa, len);
+            offset += len;
+            true
+        } else {
+            let flags = if write {
+                PageFaultFlags::WRITE
+            } else {
+                PageFaultFlags::READ
+            };
+            crate::trap::call_page_fault_handler_with_parent_irqs(va!(addr), flags, enabled)
+        };
+        if enabled {
+            interrupt::enable_irqs();
+        }
+        if !handled {
+            break;
+        }
+    }
+    size - offset
+}

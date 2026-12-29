@@ -14,8 +14,8 @@ use ax_runtime::hal::{
     cpu::{
         trap::PageFaultFlags,
         user::{
-            UserAccessError, UserAccessType, UserAtomicError, UserAtomicU32Op, user_atomic_u32,
-            user_cmpxchg_u32, user_copy, user_read_u32,
+            UserAccessError, UserAccessType, UserAtomicError, UserAtomicU32Op, copy_from_user,
+            copy_to_user, user_atomic_u32, user_cmpxchg_u32, user_read_u32,
         },
     },
     paging::MappingFlags,
@@ -210,7 +210,7 @@ impl UserAccess<Faultable> {
         // SAFETY: the checked range is user memory, the kernel buffer is valid
         // for its declared length, and the exception table resolves faults.
         let failed_at = access_user_memory(task, || unsafe {
-            user_copy(
+            copy_from_user(
                 dst.as_mut_ptr().cast(),
                 self.range.start.as_usize() as *const u8,
                 dst.len(),
@@ -236,7 +236,7 @@ impl UserAccess<Faultable> {
         // SAFETY: the checked range is user memory, the kernel buffer is valid
         // for its declared length, and the exception table resolves faults.
         let failed_at = access_user_memory(task, || unsafe {
-            user_copy(
+            copy_to_user(
                 self.range.start.as_usize() as *mut u8,
                 src.as_ptr(),
                 src.len(),
@@ -1018,7 +1018,7 @@ unsafe impl VmIo for NoFaultUserReader {
         // SAFETY: the checked range is user memory, the kernel buffer is valid
         // for its declared length, and the exception table resolves faults.
         let failed_at = unsafe {
-            user_copy(
+            copy_from_user(
                 buf.as_mut_ptr().cast(),
                 range.start.as_usize() as *const u8,
                 buf.len(),
