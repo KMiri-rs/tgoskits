@@ -3,8 +3,11 @@
 /// Each slab page starts with a [`SlabPageHeader`] followed by the object array.
 /// Local (owner-CPU) operations use a bitmap under the slab lock.
 /// Remote (cross-CPU) frees use an atomic CAS stack — no lock required.
-use core::ptr::NonNull;
-use core::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
+use core::alloc::Layout;
+use core::{
+    ptr::NonNull,
+    sync::atomic::{AtomicU32, AtomicUsize, Ordering},
+};
 
 use super::size_class::SizeClass;
 
@@ -140,75 +143,37 @@ impl SlabPageHeader {
     /// uninitialized object data, so probing them for a magic value is invalid.
     #[inline]
     pub fn base_from_obj_addr<const PAGE_SIZE: usize>(addr: usize, slab_bytes: usize) -> usize {
-        debug_assert!(slab_bytes >= PAGE_SIZE && slab_bytes.is_power_of_two());
+        Self::aligned_base(addr, slab_bytes, PAGE_SIZE)
+    }
+
+    fn aligned_base(addr: usize, slab_bytes: usize, page_size: usize) -> usize {
+        debug_assert!(slab_bytes >= page_size && slab_bytes.is_power_of_two());
         addr & !(slab_bytes - 1)
     }
 
-    fn base_from_obj_addr_unknown_with_page_size(addr: usize, page_size: usize) -> Option<usize> {
-        if page_size == 0 || !page_size.is_power_of_two() {
-            return None;
-        }
-        let page_base = addr & !(page_size - 1);
-        for page_idx in 0..MAX_SLAB_PAGES {
-            let Some(candidate) = page_base.checked_sub(page_idx * page_size) else {
-                break;
-            };
-            let hdr = unsafe { &*(candidate as *const SlabPageHeader) };
-            let slab_bytes = hdr.slab_bytes as usize;
-            if hdr.magic != SLAB_MAGIC
-                || slab_bytes == 0
-                || !slab_bytes.is_multiple_of(page_size)
-                || slab_bytes / page_size > MAX_SLAB_PAGES
-            {
-                continue;
-            }
-            if addr >= candidate && addr < candidate + slab_bytes {
-                return Some(candidate);
-            }
-        }
-        None
-    }
-
-    /// Base address (slab start) from an object address without knowing the slab size.
-    ///
-    /// Searches backward up to [`MAX_SLAB_PAGES`] pages and validates each candidate
-    /// against the header's `slab_bytes`.
-    #[inline]
-    pub fn base_from_obj_addr_unknown<const PAGE_SIZE: usize>(addr: usize) -> Option<usize> {
-        Self::base_from_obj_addr_unknown_with_page_size(addr, PAGE_SIZE)
-    }
-
-    /// Queue the object on its owner's remote-free list.
+    /// Queue a remote free and return its class for the owner notification.
     ///
     /// # Safety
-    /// - `ptr` must point to a valid live slab object.
-    /// - `owner_cpu` must match the slab header's owner CPU.
-    /// - `page_size` must be the slab allocator's page size.
-    pub unsafe fn remote_free_object(ptr: NonNull<u8>, owner_cpu: u16, page_size: usize) {
-        unsafe { Self::queue_remote_free(ptr, owner_cpu, page_size) };
-    }
-
-    /// Like [`Self::remote_free_object`], returning the size class the object
-    /// was queued into so the caller can announce it to the owner.
-    ///
-    /// # Safety
-    /// Same as [`Self::remote_free_object`].
-    pub(crate) unsafe fn queue_remote_free(
+    /// The live object must have been allocated with this layout, owner and
+    /// page size. The slab base must be aligned to the entire slab size.
+    pub unsafe fn remote_free_object(
         ptr: NonNull<u8>,
+        layout: Layout,
         owner_cpu: u16,
         page_size: usize,
-    ) -> Option<SizeClass> {
+    ) -> SizeClass {
+        let class = SizeClass::from_layout(layout).expect("layout exceeds slab");
+        let slab_bytes = class.slab_pages(page_size) * page_size;
+        // Only the first page is a header. Other pages hold object bytes
+        // that may be uninitialized or in use on another CPU.
         let obj_addr = ptr.as_ptr() as usize;
-        let Some(base) = Self::base_from_obj_addr_unknown_with_page_size(obj_addr, page_size)
-        else {
-            debug_assert!(false, "object address does not belong to a live slab");
-            return None;
-        };
+        let base = Self::aligned_base(obj_addr, slab_bytes, page_size);
         let hdr = unsafe { &*(base as *const SlabPageHeader) };
         debug_assert_eq!(hdr.magic, SLAB_MAGIC);
         debug_assert_eq!(hdr.owner_cpu, owner_cpu);
+        debug_assert_eq!(hdr.size_class, class);
         unsafe { hdr.remote_free(obj_addr) };
-        Some(hdr.size_class)
+        class
     }
 
     // ------------------------------------------------------------------

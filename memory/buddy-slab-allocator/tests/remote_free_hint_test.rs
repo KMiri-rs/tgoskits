@@ -114,8 +114,12 @@ fn an_announced_remote_free_comes_back_to_the_owner() {
         live.push(ptr);
     }
 
-    let victim = live[0];
-    slab.dealloc_remote(victim);
+    // Pick an object on a later page. Its first bytes are not a header.
+    let victim = live
+        .into_iter()
+        .find(|ptr| ptr.as_ptr().addr() % (class.slab_pages(PAGE_SIZE) * PAGE_SIZE) >= PAGE_SIZE)
+        .expect("multi-page slab must have objects beyond its first page");
+    slab.dealloc_remote(victim, layout);
 
     match slab.alloc(layout).unwrap() {
         SlabAllocResult::Allocated(ptr) => assert_eq!(
@@ -163,7 +167,7 @@ fn a_partial_slab_hit_does_not_swallow_a_pending_remote_free() {
 
     // A cross-CPU free lands on the slab that is already full.
     let victim = first[0];
-    slab.dealloc_remote(victim);
+    slab.dealloc_remote(victim, layout);
 
     // This allocation is satisfied by the partial slab, so it never reaches the
     // reclaim walk. Consuming the announcement here would strand the freed
@@ -210,7 +214,7 @@ fn one_walk_reclaims_every_full_slab_with_remote_frees() {
     // Both full slabs take a cross-CPU free before the owner allocates again.
     let victims = [first[0], second[0]];
     for victim in victims {
-        slab.dealloc_remote(victim);
+        slab.dealloc_remote(victim, layout);
     }
 
     // Spend the partial slab, then keep going without new slabs: both freed
