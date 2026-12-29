@@ -476,7 +476,7 @@ mod tests {
     }
     #[repr(C)]
     struct Callback {
-        node: DmaFenceCb,
+        node: core::cell::UnsafeCell<DmaFenceCb>,
         count: AtomicUsize,
         notified: WaitQueue,
     }
@@ -484,16 +484,22 @@ mod tests {
     impl Callback {
         fn new() -> Box<Self> {
             Box::new(Self {
-                node: DmaFenceCb {
+                node: core::cell::UnsafeCell::new(DmaFenceCb {
                     node: ListHead {
                         next: ptr::null_mut(),
                         prev: ptr::null_mut(),
                     },
                     func: None,
-                },
+                }),
                 count: AtomicUsize::new(0),
                 notified: WaitQueue::new(),
             })
+        }
+
+        // The fence lock serializes writes to the first field. Derive the
+        // pointer from the whole record so notified can also reach the tail.
+        fn as_callback(&self) -> *mut DmaFenceCb {
+            ptr::from_ref(self).cast_mut().cast()
         }
 
         fn wait(&self) {
@@ -520,7 +526,7 @@ mod tests {
             Arc::new(Released::default()),
             Arc::new(Released::default()),
         ];
-        let mut delivered = Callback::new();
+        let delivered = Callback::new();
         // SAFETY: Producers and the composite own separate leaf references.
         // Every callback record is retained through synchronous cancellation or notification.
         unsafe {
@@ -558,7 +564,7 @@ mod tests {
             }
             assert_eq!(dma_fence_get_status(parent), 0);
             assert_eq!(
-                dma_fence_add_callback(parent, &raw mut delivered.node, notified),
+                dma_fence_add_callback(parent, delivered.as_callback(), notified),
                 0
             );
             dma_fence_set_error(leaves[0], -EINVAL);
@@ -578,9 +584,9 @@ mod tests {
             dma_fence_signal_timestamp(parent, timestamp + 10);
             assert_eq!(dma_fence_get_status(parent), -EINVAL);
             assert_eq!(dma_fence_timestamp(parent), timestamp);
-            let mut late = Callback::new();
+            let late = Callback::new();
             assert_eq!(
-                dma_fence_add_callback(parent, &raw mut late.node, notified),
+                dma_fence_add_callback(parent, late.as_callback(), notified),
                 -ENOENT
             );
             assert_eq!(late.count.load(Ordering::Acquire), 0);
@@ -619,9 +625,9 @@ mod tests {
             )
             .cast::<DmaFence>();
             assert!(!armed.is_null());
-            let mut rejected = Callback::new();
+            let rejected = Callback::new();
             assert_eq!(
-                dma_fence_add_callback(armed, &raw mut rejected.node, notified),
+                dma_fence_add_callback(armed, rejected.as_callback(), notified),
                 -ENOENT
             );
             assert_eq!(rejected.count.load(Ordering::Acquire), 0);
@@ -684,7 +690,7 @@ mod tests {
     fn composite_chain_rearms_mixed_deep_members() {
         crate::compat::drm::runtime::init().unwrap();
         let owners: Vec<_> = (0..24).map(|_| Arc::new(Released::default())).collect();
-        let mut delivered = Callback::new();
+        let delivered = Callback::new();
         // SAFETY: Each chain link takes its predecessor and an array member.
         // Producer refs retain leaf fixtures until every real rearm has run.
         unsafe {
@@ -708,7 +714,7 @@ mod tests {
             assert!(!parent.is_null());
             dma_fence_set_deadline(parent, 43210);
             assert_eq!(
-                dma_fence_add_callback(parent, &raw mut delivered.node, notified),
+                dma_fence_add_callback(parent, delivered.as_callback(), notified),
                 0
             );
             for &leaf in leaves.iter().rev() {
@@ -756,9 +762,9 @@ mod tests {
             .spawn(move || {
                 crate::compat::drm::runtime::init().unwrap();
                 let released = [Arc::new(Released::default()), Arc::new(Released::default())];
-                let mut first = Callback::new();
-                let mut canceled = Callback::new();
-                let mut delivered = Callback::new();
+                let first = Callback::new();
+                let canceled = Callback::new();
+                let delivered = Callback::new();
                 unsafe {
                     let one = fence(&released[0]);
                     let two = fence(&released[1]);
@@ -773,7 +779,7 @@ mod tests {
                     .cast::<DmaFence>();
                     assert!(!parent.is_null());
                     let parent_address = dma_fence_get(parent) as usize;
-                    let callback_address = (&raw mut first.node) as usize;
+                    let callback_address = (first.as_callback()) as usize;
                     let result = Arc::new(AtomicI32::new(123));
                     let claimant = ThreadBuilder::new("drm-composite-claim".into())
                         .affinity(first_cpu)
@@ -798,14 +804,14 @@ mod tests {
                     assert!(owner.entered.load(Ordering::Acquire));
                     // The parent's claim is in progress while the first ordinary
                     // member is locked on CPU 1. None of these operations may wait on it.
-                    assert!(!dma_fence_remove_callback(parent, &raw mut first.node));
+                    assert!(!dma_fence_remove_callback(parent, first.as_callback()));
                     assert_eq!(
-                        dma_fence_add_callback(parent, &raw mut canceled.node, notified),
+                        dma_fence_add_callback(parent, canceled.as_callback(), notified),
                         0
                     );
-                    assert!(dma_fence_remove_callback(parent, &raw mut canceled.node));
+                    assert!(dma_fence_remove_callback(parent, canceled.as_callback()));
                     assert_eq!(
-                        dma_fence_add_callback(parent, &raw mut delivered.node, notified),
+                        dma_fence_add_callback(parent, delivered.as_callback(), notified),
                         0
                     );
                     dma_fence_enable_sw_signaling(parent);
@@ -813,7 +819,7 @@ mod tests {
                     dma_fence_set_error(parent, -EINVAL);
                     dma_fence_signal_timestamp(parent, 13579);
                     delivered.wait();
-                    assert!(!dma_fence_remove_callback(parent, &raw mut delivered.node));
+                    assert!(!dma_fence_remove_callback(parent, delivered.as_callback()));
                     owner.pause.store(false, Ordering::Release);
                     claimant.join().unwrap();
                     assert_eq!(result.load(Ordering::Acquire), -ENOENT);
