@@ -100,22 +100,14 @@ use crate::{
 
 // Keep the single hart on the same root through the walk and the access.
 // A missing or disallowed mapping is a nofault miss, never a demand fault.
-unsafe fn with_word(
-    addr: usize,
-    write: bool,
-    access: impl FnOnce(&AtomicU32) -> u32,
-) -> Option<u32> {
+fn with_word(addr: usize, write: bool, access: impl FnOnce(*mut u32) -> u32) -> Option<u32> {
     if !addr.is_multiple_of(4) {
         return None;
     }
     let enabled = interrupt::irqs_enabled();
     interrupt::disable_irqs();
-    let result = translate(addr, write).map(|pa| {
-        // SAFETY: the caller owns the active user mapping. An aligned word
-        // cannot straddle pages and its frame stays installed with IRQs off.
-        let word = unsafe { AtomicU32::from_ptr(core::ptr::with_exposed_provenance_mut(pa)) };
-        access(word)
-    });
+    let result =
+        translate(addr, write).map(|pa| access(core::ptr::with_exposed_provenance_mut(pa)));
     if enabled {
         interrupt::enable_irqs();
     }
@@ -127,9 +119,10 @@ unsafe fn with_word(
 /// # Safety
 /// The current task must own the active user mapping for the access.
 pub unsafe fn user_read_u32(address: *const u32) -> Result<u32, UserAccessError> {
-    // SAFETY: the caller supplies the current user address space.
-    unsafe { with_word(address.addr(), false, |word| word.load(Ordering::Relaxed)) }
-        .ok_or(UserAccessError::Fault)
+    // SAFETY: like LW, this aligned read only requires readable storage.
+    // The single hart cannot switch mappings with interrupts masked. A
+    // shared zero page may be immutable, so even &AtomicU32 is too strong.
+    with_word(address.addr(), false, |ptr| unsafe { ptr.read() }).ok_or(UserAccessError::Fault)
 }
 
 /// Emulates a RISC-V acquire-release word AMO on the translated frame.
@@ -143,12 +136,15 @@ pub unsafe fn user_atomic_u32(
 ) -> Result<u32, UserAtomicError> {
     // SAFETY: the caller supplies the current user address space.
     unsafe {
-        with_word(address.addr(), true, |word| match operation {
-            UserAtomicU32Op::Set => word.swap(argument, Ordering::AcqRel),
-            UserAtomicU32Op::Add => word.fetch_add(argument, Ordering::AcqRel),
-            UserAtomicU32Op::Or => word.fetch_or(argument, Ordering::AcqRel),
-            UserAtomicU32Op::AndNot => word.fetch_and(!argument, Ordering::AcqRel),
-            UserAtomicU32Op::Xor => word.fetch_xor(argument, Ordering::AcqRel),
+        with_word(address.addr(), true, |ptr| {
+            let word = AtomicU32::from_ptr(ptr);
+            match operation {
+                UserAtomicU32Op::Set => word.swap(argument, Ordering::AcqRel),
+                UserAtomicU32Op::Add => word.fetch_add(argument, Ordering::AcqRel),
+                UserAtomicU32Op::Or => word.fetch_or(argument, Ordering::AcqRel),
+                UserAtomicU32Op::AndNot => word.fetch_and(!argument, Ordering::AcqRel),
+                UserAtomicU32Op::Xor => word.fetch_xor(argument, Ordering::AcqRel),
+            }
         })
     }
     .ok_or(UserAtomicError::Fault)
@@ -171,8 +167,9 @@ pub unsafe fn user_cmpxchg_u32(
     }
     // SAFETY: recheck the translation and value after the IRQ window.
     unsafe {
-        with_word(address.addr(), true, |word| {
-            word.compare_exchange(expected, replacement, Ordering::AcqRel, Ordering::Acquire)
+        with_word(address.addr(), true, |ptr| {
+            AtomicU32::from_ptr(ptr)
+                .compare_exchange(expected, replacement, Ordering::AcqRel, Ordering::Acquire)
                 .unwrap_or_else(|current| current)
         })
     }
