@@ -28,6 +28,8 @@ PATH 或 `tgoskits/target/riscv64-linux-musl-cross/bin`。默认从相邻的
 
 ```sh
 make -C kmiri starryos TEST=axtest-objects
+make -C kmiri starryos TEST=axtest-pipe-wait
+make -C kmiri starryos TEST=axtest-cow CASE=forked_split_thp_write_copies_only_faulting_subpage
 make -C kmiri starryos TEST=axtest-vma CASE=ordered_iteration_does_not_retain_unvisited_snapshots
 ```
 
@@ -40,10 +42,19 @@ make -C kmiri starryos TEST=axtest-vma CASE=ordered_iteration_does_not_retain_un
 | `axtest-placement` | 3 | 地址选择 |
 | `axtest-frames` | 2 | 页帧清零与线性映射 |
 | `axtest-phase1` | 35 | 同一次内核启动选择以上六组 |
+| `axtest-cow` | 34 | `cow-fault`（9）、`cow-rollback`（11）、`cow-move`（2）和 `cow-huge`（12） |
+| `axtest-cow-huge` | 12 | `cow-huge-map`（5）、`cow-huge-split`（4）、`cow-huge-write`（3） |
+| `axtest-shared` | 7 | 共享映射 |
+| `axtest-fd` | 16 | 描述符表、关闭和所有权 |
+| `axtest-pipe` | 20 | `pipe-io`（7）、`pipe-wait`（7）、`pipe-reopen`（6） |
+| `axtest-phase2` | 77 | COW、共享映射、描述符与管道，含上述大页子组 |
+
+每行名单记录阶段、分组、模块路径和函数名。子组同样使用 `axtest-` 前缀。
+建议分组启动，按阶段选择会在同一内核中连续执行，耗时与内存峰值可能增加。
 
 `CASE` 只接受组内唯一的完整函数名，空匹配和歧义会在启动前报错。
 跨核审计在单核上会直接返回，因此未列入名单。VMA 和页面索引包含长循环，
-`phase1`、`vma`、`vma-stress`、`vma-search`、`index` 默认超时 14400 秒，
+`phase1`、`vma`、`vma-stress`、`vma-search`、`index` 和第二阶段各入口默认超时 14400 秒，
 其他入口为 600 秒。单项日志名为 `<TEST>-<CASE>.log`。
 
 `verify_axtest.py` 按名单核对启动顺序、KTAP 计划、每个函数的具名成功记录、

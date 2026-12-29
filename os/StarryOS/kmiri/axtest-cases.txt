@@ -1,35 +1,112 @@
-alloc axtest_kernel::alloc_audit_axtest nested_scope_keeps_the_outer_count
-alloc axtest_kernel::alloc_audit_axtest deallocations_are_counted_separately_from_allocations
-vma-edit axtest_kernel::mm::aspace::vma::tests mapping_group_reuse_survives_path_copy_and_removal
-vma-edit axtest_kernel::mm::aspace::vma::tests ordered_iteration_does_not_retain_unvisited_snapshots
-vma-edit axtest_kernel::mm::aspace::vma::tests the_vma_count_matches_a_walk_after_every_mutation
-vma-edit axtest_kernel::mm::aspace::vma::tests a_grown_vma_merges_with_the_fragment_it_reaches
-vma-edit axtest_kernel::mm::aspace::vma::tests a_windowed_merge_restores_every_fragment_it_split
-vma-stress axtest_kernel::mm::aspace::vma::tests every_mutation_leaves_no_mergeable_neighbours
-vma-stress axtest_kernel::mm::aspace::vma::tests free_area_search_preserves_first_fit_across_path_copy_mutations
-vma-search axtest_kernel::mm::aspace::vma::tests free_area_search_skips_subtrees_with_only_small_gaps
-vma-search axtest_kernel::mm::aspace::vma::tests a_range_lookup_walks_the_search_path_not_the_whole_tree
-vma-range axtest_kernel::mm::aspace::vma::tests a_spanning_lookup_returns_every_intersecting_vma_in_order
-vma-range axtest_kernel::mm::aspace::vma::tests a_lookup_starting_inside_a_vma_still_reaches_its_predecessor
-vma-range axtest_kernel::mm::aspace::vma::tests partial_lock_is_path_copied_and_unlock_coalesces_fragments
-vma-range axtest_kernel::mm::aspace::vma::tests protection_successor_changes_only_the_intersection
-vma-range axtest_kernel::mm::aspace::vma::tests huge_page_advice_is_vma_local_and_path_copied
-vma-range axtest_kernel::mm::aspace::vma::tests process_thp_disable_overrides_vma_preference
-index axtest_kernel::mm::aspace::backend::cow::page_index::tests cow_page_index_rejects_overlapping_frame_owners
-index axtest_kernel::mm::aspace::backend::cow::page_index::tests cow_page_index_retires_expired_weak_storage_outside_the_lock
-index axtest_kernel::mm::aspace::backend::cow::page_index::tests cow_page_index_revalidates_storage_before_publication
-index axtest_kernel::mm::aspace::backend::shared::page_index::tests prepared_shared_path_retries_after_sibling_publication
-index axtest_kernel::mm::aspace::backend::shared::page_index::tests prepared_shared_path_preserves_a_racing_winner
-objects axtest_kernel::mm::aspace::objects::tests shared_page_tracks_slots_until_detach
-objects axtest_kernel::mm::aspace::objects::tests concurrent_mapping_publication_preserves_reserved_capacity
-objects axtest_kernel::mm::aspace::objects::tests lazy_free_page_requeues_when_a_shared_mapping_becomes_exclusive
-objects axtest_kernel::mm::aspace::objects::tests lazy_free_page_requeues_after_a_batch_graph_replacement
-objects axtest_kernel::mm::aspace::objects::tests reserved_page_cannot_publish_a_mapping_slot
-objects axtest_kernel::mm::aspace::objects::tests fault_pte_graph_failure_preserves_ownership_boundary
-objects axtest_kernel::mm::aspace::objects::tests relocation_replaces_rmap_key_without_changing_mapping_refs
-objects axtest_kernel::mm::aspace::objects::tests split_frame_leases_release_the_allocation_once_after_the_last_subpage
-placement axtest_kernel::syscall::mm::placement::tests successful_hint_does_not_restart_the_area_search
-placement axtest_kernel::syscall::mm::placement::tests unavailable_hint_restarts_at_the_base
-placement axtest_kernel::syscall::mm::placement::tests exhausted_address_range_preserves_no_memory
-frames axtest_kernel::mm::aspace::backend::frame_zero::tests clearing_an_owned_page_preserves_its_neighbor_frames
-frames axtest_kernel::mm::aspace::backend::linear::tests linear_page_object_owns_provider_until_slot_retire
+phase1 alloc axtest_kernel::alloc_audit_axtest nested_scope_keeps_the_outer_count
+phase1 alloc axtest_kernel::alloc_audit_axtest deallocations_are_counted_separately_from_allocations
+phase1 vma-edit axtest_kernel::mm::aspace::vma::tests mapping_group_reuse_survives_path_copy_and_removal
+phase1 vma-edit axtest_kernel::mm::aspace::vma::tests ordered_iteration_does_not_retain_unvisited_snapshots
+phase1 vma-edit axtest_kernel::mm::aspace::vma::tests the_vma_count_matches_a_walk_after_every_mutation
+phase1 vma-edit axtest_kernel::mm::aspace::vma::tests a_grown_vma_merges_with_the_fragment_it_reaches
+phase1 vma-edit axtest_kernel::mm::aspace::vma::tests a_windowed_merge_restores_every_fragment_it_split
+phase1 vma-stress axtest_kernel::mm::aspace::vma::tests every_mutation_leaves_no_mergeable_neighbours
+phase1 vma-stress axtest_kernel::mm::aspace::vma::tests free_area_search_preserves_first_fit_across_path_copy_mutations
+phase1 vma-search axtest_kernel::mm::aspace::vma::tests free_area_search_skips_subtrees_with_only_small_gaps
+phase1 vma-search axtest_kernel::mm::aspace::vma::tests a_range_lookup_walks_the_search_path_not_the_whole_tree
+phase1 vma-range axtest_kernel::mm::aspace::vma::tests a_spanning_lookup_returns_every_intersecting_vma_in_order
+phase1 vma-range axtest_kernel::mm::aspace::vma::tests a_lookup_starting_inside_a_vma_still_reaches_its_predecessor
+phase1 vma-range axtest_kernel::mm::aspace::vma::tests partial_lock_is_path_copied_and_unlock_coalesces_fragments
+phase1 vma-range axtest_kernel::mm::aspace::vma::tests protection_successor_changes_only_the_intersection
+phase1 vma-range axtest_kernel::mm::aspace::vma::tests huge_page_advice_is_vma_local_and_path_copied
+phase1 vma-range axtest_kernel::mm::aspace::vma::tests process_thp_disable_overrides_vma_preference
+phase1 index axtest_kernel::mm::aspace::backend::cow::page_index::tests cow_page_index_rejects_overlapping_frame_owners
+phase1 index axtest_kernel::mm::aspace::backend::cow::page_index::tests cow_page_index_retires_expired_weak_storage_outside_the_lock
+phase1 index axtest_kernel::mm::aspace::backend::cow::page_index::tests cow_page_index_revalidates_storage_before_publication
+phase1 index axtest_kernel::mm::aspace::backend::shared::page_index::tests prepared_shared_path_retries_after_sibling_publication
+phase1 index axtest_kernel::mm::aspace::backend::shared::page_index::tests prepared_shared_path_preserves_a_racing_winner
+phase1 objects axtest_kernel::mm::aspace::objects::tests shared_page_tracks_slots_until_detach
+phase1 objects axtest_kernel::mm::aspace::objects::tests concurrent_mapping_publication_preserves_reserved_capacity
+phase1 objects axtest_kernel::mm::aspace::objects::tests lazy_free_page_requeues_when_a_shared_mapping_becomes_exclusive
+phase1 objects axtest_kernel::mm::aspace::objects::tests lazy_free_page_requeues_after_a_batch_graph_replacement
+phase1 objects axtest_kernel::mm::aspace::objects::tests reserved_page_cannot_publish_a_mapping_slot
+phase1 objects axtest_kernel::mm::aspace::objects::tests fault_pte_graph_failure_preserves_ownership_boundary
+phase1 objects axtest_kernel::mm::aspace::objects::tests relocation_replaces_rmap_key_without_changing_mapping_refs
+phase1 objects axtest_kernel::mm::aspace::objects::tests split_frame_leases_release_the_allocation_once_after_the_last_subpage
+phase1 placement axtest_kernel::syscall::mm::placement::tests successful_hint_does_not_restart_the_area_search
+phase1 placement axtest_kernel::syscall::mm::placement::tests unavailable_hint_restarts_at_the_base
+phase1 placement axtest_kernel::syscall::mm::placement::tests exhausted_address_range_preserves_no_memory
+phase1 frames axtest_kernel::mm::aspace::backend::frame_zero::tests clearing_an_owned_page_preserves_its_neighbor_frames
+phase1 frames axtest_kernel::mm::aspace::backend::linear::tests linear_page_object_owns_provider_until_slot_retire
+phase2 cow-fault axtest_kernel::mm::aspace::backend::cow::tests anonymous_zero_reads_share_backing_and_forced_writes_remain_private
+phase2 cow-fault axtest_kernel::mm::aspace::backend::cow::tests private_cache_reads_fork_cow_and_truncate_retire_cache_owners
+phase2 cow-fault axtest_kernel::mm::aspace::backend::cow::tests private_cache_read_fault_uses_caller_mm_pin_without_registry_lookup
+phase2 cow-fault axtest_kernel::mm::aspace::backend::cow::tests private_file_fault_initializes_prefix_and_short_read_tail
+phase2 cow-fault axtest_kernel::mm::aspace::backend::cow::tests cow_clone_failure_rollback_rules_hold
+phase2 cow-fault axtest_kernel::mm::aspace::backend::cow::tests cow_try_clone_publishes_parent_and_child
+phase2 cow-fault axtest_kernel::mm::aspace::backend::cow::tests cow_fault_unpublished_commit_failure_rolls_back
+phase2 cow-fault axtest_kernel::mm::aspace::backend::cow::tests fault_receipt_records_resident_delta
+phase2 cow-fault axtest_kernel::mm::aspace::backend::cow::tests stale_prepared_fault_cannot_reinstall_unmapped_page
+phase2 cow-rollback axtest_kernel::mm::aspace::backend::cow::tests sparse_mapping_mutations_walk_only_occupied_leaves
+phase2 cow-rollback axtest_kernel::mm::aspace::backend::cow::tests madv_free_uses_page_state_and_write_fault_cancels
+phase2 cow-rollback axtest_kernel::mm::aspace::backend::cow::tests mprotect_unpublished_commit_restores_pte_and_vma
+phase2 cow-rollback axtest_kernel::mm::aspace::backend::cow::tests mmap_unpublished_commit_restores_empty_preimage
+phase2 cow-rollback axtest_kernel::mm::aspace::backend::cow::tests populate_unpublished_commit_restores_nonresident_preimage
+phase2 cow-rollback axtest_kernel::mm::aspace::backend::cow::tests populate_present_range_is_noop
+phase2 cow-rollback axtest_kernel::mm::aspace::backend::cow::tests munmap_unpublished_commit_restores_mapping_preimage
+phase2 cow-rollback axtest_kernel::mm::aspace::backend::cow::tests fork_parent_unpublished_commit_restores_write
+phase2 cow-rollback axtest_kernel::mm::aspace::backend::cow::tests discard_unpublished_commit_restores_resident_page
+phase2 cow-rollback axtest_kernel::mm::aspace::backend::cow::tests extend_unpublished_commit_restores_vma_end
+phase2 cow-move axtest_kernel::mm::aspace::backend::cow::tests mremap_move_uses_one_receipt_and_preserves_max_rights
+phase2 cow-move axtest_kernel::mm::aspace::backend::cow::tests mremap_unpublished_commit_restores_both_ranges
+phase2 cow-huge-map axtest_kernel::mm::aspace::backend::cow::tests partial_thp_mremap_moves_one_subpage_without_copy
+phase2 cow-huge-map axtest_kernel::mm::aspace::backend::cow::tests huge_mapping_publishes_a_bound_split_deposit
+phase2 cow-huge-map axtest_kernel::mm::aspace::backend::cow::tests transparent_huge_allocation_falls_back_to_faulting_base_page
+phase2 cow-huge-map axtest_kernel::mm::aspace::backend::cow::tests transparent_huge_advice_faults_one_pmd
+phase2 cow-huge-map axtest_kernel::mm::aspace::backend::cow::tests unpublished_huge_unmap_restores_its_split_deposit
+phase2 cow-huge-split axtest_kernel::mm::aspace::backend::cow::tests partial_huge_mprotect_splits_slots_without_copying_the_page
+phase2 cow-huge-split axtest_kernel::mm::aspace::backend::cow::tests partial_huge_mprotect_unpublished_commit_restores_huge_leaf
+phase2 cow-huge-split axtest_kernel::mm::aspace::backend::cow::tests partial_huge_munmap_retires_only_selected_slot
+phase2 cow-huge-split axtest_kernel::mm::aspace::backend::cow::tests partial_huge_munmap_unpublished_commit_restores_huge_leaf
+phase2 cow-huge-write axtest_kernel::mm::aspace::backend::cow::tests split_exclusive_thp_write_reuses_subpage_without_copy
+phase2 cow-huge-write axtest_kernel::mm::aspace::backend::cow::tests forked_split_thp_write_copies_only_faulting_subpage
+phase2 cow-huge-write axtest_kernel::mm::aspace::backend::cow::tests discarded_split_thp_refaults_only_one_base_page
+phase2 cow-rollback axtest_kernel::mm::aspace::backend::cow::tests unpublished_loader_abort_is_not_a_published_mutation
+phase2 shared axtest_kernel::mm::aspace::backend::shared::tests shared_object_metadata_tracks_materialized_pages
+phase2 shared axtest_kernel::mm::aspace::backend::shared::tests shared_partial_unmap_keeps_one_page_object
+phase2 shared axtest_kernel::mm::aspace::backend::shared::tests shared_fork_materializes_child_pte
+phase2 shared axtest_kernel::mm::aspace::backend::shared::tests shared_huge_partial_unmap_keeps_the_other_mapping
+phase2 shared axtest_kernel::mm::aspace::backend::shared::tests shared_prot_none_mapping_materializes_only_after_access
+phase2 shared axtest_kernel::mm::aspace::backend::shared::tests shared_fault_releases_the_racing_candidate_after_publication
+phase2 shared axtest_kernel::mm::aspace::backend::shared::tests shared_fork_clones_prot_none_retained_leaf
+phase2 fd axtest_kernel::file::tests proc_installation_identity_follows_the_table_not_the_file
+phase2 fd axtest_kernel::file::tests descriptor_reservation_precedes_fallible_file_creation
+phase2 fd axtest_kernel::file::tests prepared_descriptor_stays_hidden_until_install
+phase2 fd axtest_kernel::file::tests stable_descriptor_lookup_avoids_repeated_shared_read_lock
+phase2 fd axtest_kernel::file::tests alternating_descriptor_lookup_avoids_cache_thrashing
+phase2 fd axtest_kernel::file::tests descriptor_lookup_invalidates_after_fd_reuse
+phase2 fd axtest_kernel::file::tests cloned_table_scope_invalidates_after_fd_reuse
+phase2 fd axtest_kernel::file::tests exec_snapshot_is_taken_after_the_sibling_teardown
+phase2 fd axtest_kernel::file::tests installed_owner_retirement_closes_only_for_the_last_owner
+phase2 fd axtest_kernel::file::tests unshare_close_range_privatizes_without_affecting_sharers
+phase2 fd axtest_kernel::file::tests prepared_private_table_rollback_keeps_shared_table_and_skips_closes
+phase2 fd axtest_kernel::file::tests dup_at_capacity_failure_preserves_target_and_identity
+phase2 fd axtest_kernel::file::tests sparse_high_fd_range_closes_outside_table_lock
+phase2 fd axtest_kernel::file::tests detaching_a_slot_keeps_its_proc_identity_off_the_table_lock
+phase2 fd axtest_kernel::file::tests exec_snapshot_failure_is_fatal_instead_of_a_recoverable_success
+phase2 fd axtest_kernel::file::tests shared_table_cloexec_unshare_marks_the_range_in_a_private_copy
+phase2 pipe-io axtest_kernel::file::pipe::tests peer_close_with_multiple_readers_is_visible
+phase2 pipe-io axtest_kernel::file::pipe::tests resize_rejects_oversized_pipe
+phase2 pipe-io axtest_kernel::file::pipe::tests pipe_linux_io_semantics_hold
+phase2 pipe-io axtest_kernel::file::pipe::tests partial_pipe_buffer_cannot_merge_past_its_linux_page_boundary
+phase2 pipe-io axtest_kernel::file::pipe::tests exclusive_pipe_poll_registration_marks_linux_poll_usage
+phase2 pipe-io axtest_kernel::file::pipe::tests nonempty_pipe_batches_poll_wake_until_write_completion
+phase2 pipe-io axtest_kernel::file::pipe::tests pipe_resize_rounding_and_state_rules_hold
+phase2 pipe-wait axtest_kernel::file::pipe::tests direct_and_epollexclusive_waiters_share_one_wake_budget
+phase2 pipe-wait axtest_kernel::file::pipe::tests shared_poll_callbacks_precede_exclusive_in_linux_queue_order
+phase2 pipe-wait axtest_kernel::file::pipe::tests earlier_epollexclusive_waiter_precedes_a_later_direct_waiter
+phase2 pipe-wait axtest_kernel::file::pipe::tests selected_epollexclusive_notification_precedes_registration_drop
+phase2 pipe-wait axtest_kernel::file::pipe::tests condition_race_preserves_linux_exclusive_handoff
+phase2 pipe-wait axtest_kernel::file::pipe::tests pipe_wait_set_lock_remains_schedulable_like_linux_rt
+phase2 pipe-wait axtest_kernel::file::pipe::tests pipe_wait_registration_locks_before_publishing_parking
+phase2 pipe-reopen axtest_kernel::file::pipe::tests anonymous_pipe_reopen_read_without_writers_drains_and_reports_hup
+phase2 pipe-reopen axtest_kernel::file::pipe::tests anonymous_pipe_reopen_write_without_readers_succeeds_and_reports_epipe
+phase2 pipe-reopen axtest_kernel::file::pipe::tests anonymous_pipe_reopen_succeeds_after_both_original_ends_dropped
+phase2 pipe-reopen axtest_kernel::file::pipe::tests anonymous_pipe_reopen_preserves_append_and_rejects_direct_without_leak
+phase2 pipe-reopen axtest_kernel::file::pipe::tests anonymous_pipe_reopen_revives_and_recloses_partner_state
+phase2 pipe-reopen axtest_kernel::file::pipe::tests anonymous_pipe_rdwr_nonblock_sole_survivor_semantics

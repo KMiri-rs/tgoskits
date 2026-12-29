@@ -8,8 +8,8 @@ def select(group, case):
     rows = Path(__file__).with_name("axtest-cases.txt").read_text().splitlines()
     selected = []
     for row in rows:
-        batch, module, name = row.split()
-        matches = group in (batch, "phase1") or (group == "vma" and batch.startswith("vma-"))
+        phase, batch, module, name = row.split()
+        matches = group in (batch, phase) or batch.startswith(group + "-")
         if matches and (not case or name == case):
             selected.append(f"{module} {name}")
     if not selected or len(set(selected)) != len(selected) or (case and len(selected) != 1):

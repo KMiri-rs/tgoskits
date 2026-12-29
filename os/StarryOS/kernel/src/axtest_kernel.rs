@@ -42,11 +42,14 @@ mod kmiri {
         let cases: alloc::vec::Vec<_> = include_str!("../../kmiri/axtest-cases.txt")
             .lines()
             .filter_map(|line| {
-                let (batch, path) = line.split_once(' ').unwrap();
+                let (phase, entry) = line.split_once(' ').unwrap();
+                let (batch, path) = entry.split_once(' ').unwrap();
                 let (module, name) = path.split_once(' ').unwrap();
-                let selected = group == "phase1"
+                let selected = group == phase
                     || batch == group
-                    || (group == "vma" && batch.starts_with("vma-"));
+                    || batch
+                        .strip_prefix(group)
+                        .is_some_and(|s| s.starts_with('-'));
                 (selected && (case.is_empty() || name == case)).then_some((module, name))
             })
             .collect();

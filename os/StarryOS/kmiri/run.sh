@@ -35,7 +35,7 @@ if [[ $mode == test ]]; then
     group=${test_name#axtest-}
     # The original VMA and COW stress tests perform thousands of tree walks.
     case "$group" in
-        phase1|vma|vma-stress|vma-search|index) : "${KMIRI_TIMEOUT:=14400}" ;;
+        phase1|vma|vma-stress|vma-search|index|phase2|cow|cow-*|shared|fd|pipe|pipe-*) : "${KMIRI_TIMEOUT:=14400}" ;;
     esac
     python3 verify_axtest.py select "$group" "${CASE:-}" >"$work/expected"
     printf 'cmdline = "quiet axtest=%s"\n' "$group${CASE:+:$CASE}" >"$work/kmiri.toml"
