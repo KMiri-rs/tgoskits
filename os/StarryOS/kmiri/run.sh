@@ -38,7 +38,8 @@ if [[ $mode == test ]]; then
         phase1|vma|vma-stress|vma-search|index|\
         phase2|cow|cow-*|shared|fd|pipe|pipe-*|\
         phase3|aspace|lifecycle|lifecycle-*|syscall|syscall-*|process|process-*|thread|thread-*|\
-        phase4|epoll|futex|futex-*|timer|timer-*|pseudofs|pseudofs-*)
+        phase4|epoll|futex|futex-*|timer|timer-*|pseudofs|pseudofs-*|\
+        phase5|drm|drm-*|ebpf|perf|access|swap|advice|mutation|page-cache|hooks)
             : "${KMIRI_TIMEOUT:=14400}" ;;
     esac
     python3 verify_axtest.py select "$group" "${CASE:-}" >"$work/expected"
