@@ -22,8 +22,11 @@ PATH 或 `tgoskits/target/riscv64-linux-musl-cross/bin`。默认从相邻的
 
 `check-axtest` 对独立目标 `starry-kernel --test axtest_kernel` 做类型检查。
 `axtest-*` 用 `cargo miri test` 启动该目标，保留 `harness = false`，
-启用 `axtest` 特性和 `cfg(axtest)`。内核解包空 newc 归档并建立内存根，
-无需编译用户 ELF。主核完成初始化后，测试入口初始化内核服务，
+启用 `axtest` 特性和 `cfg(axtest)`。内核解包 newc 归档并建立内存根。
+通常使用空归档。选中 `exec_snapshot_failure_is_fatal_instead_of_a_recoverable_success`
+时，脚本把 `pid1-exit-thread` 的静态 ELF 放在 `/sbin/init`，供原测试调用
+`do_execve`。用例在系统调用边界检查快照失败，不执行用户指令。
+主核完成初始化后，测试入口初始化内核服务，
 根据启动参数从[名单](axtest-cases.txt)选择模块与函数名，再由原执行器从链接段查找测试。
 
 ```sh

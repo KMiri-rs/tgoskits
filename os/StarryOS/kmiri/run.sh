@@ -41,7 +41,15 @@ if [[ $mode == test ]]; then
     printf 'cmdline = "quiet axtest=%s"\n' "$group${CASE:+:$CASE}" >"$work/kmiri.toml"
     test_name="${test_name}${CASE:+-$CASE}"
     cat kmiri.toml axtest.toml >>"$work/kmiri.toml"
-    cpio --quiet -o -H newc </dev/null >"$work/initrd.cpio"
+    # The exec failure test loads an ELF before injecting the fd snapshot failure.
+    if grep -q ' exec_snapshot_failure_is_fatal_instead_of_a_recoverable_success$' "$work/expected"; then
+        mkdir "$work/sbin"
+        riscv64-linux-musl-gcc -Os -static -s -Wall -Wextra -Werror \
+            "$root/test-suit/starryos/qemu/standard/pid1-exit-thread/init/src/main.c" -o "$work/sbin/init"
+        (cd "$work"; printf 'sbin\nsbin/init\n' | cpio --quiet -o -H newc >initrd.cpio)
+    else
+        cpio --quiet -o -H newc </dev/null >"$work/initrd.cpio"
+    fi
 else
     suite="$root/test-suit/starryos/qemu/standard/$test_name"
     cp "$suite/kmiri.steps.toml" "$work/init.steps.toml"
