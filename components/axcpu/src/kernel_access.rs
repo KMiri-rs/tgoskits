@@ -8,6 +8,7 @@ pub enum KernelAccessError {
     Fault,
 }
 
+#[cfg(not(all(miri, target_os = "none")))]
 unsafe extern "C" {
     fn __axcpu_copy_from_kernel_nofault(dst: *mut u8, src: *const u8, len: usize) -> usize;
 }
@@ -40,7 +41,23 @@ pub unsafe fn copy_from_kernel_nofault(
 ) -> Result<(), KernelAccessError> {
     // SAFETY: the caller guarantees the two ranges; whichever of them is not
     // mapped is recovered through the nofault exception table.
+    #[cfg(not(all(miri, target_os = "none")))]
     let remaining = unsafe { __axcpu_copy_from_kernel_nofault(dst, src, len) };
+    #[cfg(all(miri, target_os = "none"))]
+    let remaining = {
+        unsafe extern "Rust" {
+            fn kern_miri_copy(
+                dst: *mut u8,
+                src: *const u8,
+                len: usize,
+                fault: *mut [usize; 2],
+            ) -> usize;
+        }
+        let mut fault = [0; 2];
+        // SAFETY: same caller contract. A non-null fault record requests
+        // the fallible copy and leaves fault resolution to the caller.
+        len - unsafe { kern_miri_copy(dst, src, len, &mut fault) }
+    };
     if remaining == 0 {
         Ok(())
     } else {

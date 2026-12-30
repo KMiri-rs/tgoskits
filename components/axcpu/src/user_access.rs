@@ -41,6 +41,10 @@ pub enum UserAtomicError {
     Retry,
 }
 
+#[cfg(all(miri, target_os = "none", target_arch = "riscv64"))]
+pub use crate::uspace::kmiri::{user_atomic_u32, user_cmpxchg_u32, user_read_u32};
+
+#[cfg(not(all(miri, target_os = "none", target_arch = "riscv64")))]
 unsafe extern "C" {
     fn __axcpu_user_read_u32(address: *const u32, value: *mut u32) -> u32;
 
@@ -66,6 +70,7 @@ unsafe extern "C" {
 /// `address` must be aligned for `u32` and point into the calling task's user
 /// address range. The caller must resolve [`UserAccessError::Fault`] only after
 /// releasing every lock whose critical section must remain nofault.
+#[cfg(not(all(miri, target_os = "none", target_arch = "riscv64")))]
 pub unsafe fn user_read_u32(address: *const u32) -> Result<u32, UserAccessError> {
     let mut value = 0;
     let status = unsafe { __axcpu_user_read_u32(address, &mut value) };
@@ -88,6 +93,7 @@ pub unsafe fn user_read_u32(address: *const u32) -> Result<u32, UserAccessError>
 /// address range. The caller must serialize this operation with the protocol
 /// that consumes its result and must resolve [`UserAtomicError::Fault`] only
 /// after releasing every lock whose critical section must remain nofault.
+#[cfg(not(all(miri, target_os = "none", target_arch = "riscv64")))]
 pub unsafe fn user_atomic_u32(
     address: *mut u32,
     operation: UserAtomicU32Op,
@@ -117,6 +123,7 @@ pub unsafe fn user_atomic_u32(
 /// address range. Its active address space and user-access permissions must
 /// remain installed through the call. Resolve faults only after releasing
 /// every lock whose critical section must remain nofault.
+#[cfg(not(all(miri, target_os = "none", target_arch = "riscv64")))]
 pub unsafe fn user_cmpxchg_u32(
     address: *mut u32,
     expected: u32,

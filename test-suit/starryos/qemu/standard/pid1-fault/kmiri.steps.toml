@@ -1,0 +1,14 @@
+# test-suit/starryos/qemu/standard/pid1-fault/init/src/main.c, Linux RV64.
+[[step]]
+nr = 222 # mmap(NULL, 4096, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0)
+args = ["0", "4096", "0", "0x22", "-1", "0"]
+expect = ">=0"
+name = "page"
+
+[[step]]
+nr = 172 # getpid()
+expect = "1"
+
+[[step]]
+write = "$page"
+data = "\u0001"

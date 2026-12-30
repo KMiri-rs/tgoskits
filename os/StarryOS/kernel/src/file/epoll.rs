@@ -298,7 +298,8 @@ impl EntryKey {
 
 impl Hash for EntryKey {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        (self.fd, self.file.as_ptr()).hash(state);
+        // Weak::ptr_eq compares allocation identity, ignoring the trait vtable.
+        (self.fd, self.file.as_ptr().addr()).hash(state);
     }
 }
 

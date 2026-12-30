@@ -32,6 +32,8 @@ pub fn init_candidates(paths: &[String], init_args: &[String], envs: &[String]) 
 
     crate::stop_machine::init();
     crate::trap::init_handlers();
+    // MIR has no native jump labels to patch at boot.
+    #[cfg(not(all(miri, target_arch = "riscv64", target_os = "none")))]
     static_keys::global_init();
     crate::cgroup::init();
 
@@ -66,6 +68,8 @@ pub fn init_candidates(paths: &[String], init_args: &[String], envs: &[String]) 
         })
     });
     pseudofs::mount_all().expect("Failed to mount pseudofs");
+    #[cfg(all(miri, target_os = "none", target_arch = "riscv64"))]
+    ax_println!("StarryOS KMiri: pseudo filesystems mounted");
     crate::file::epoll::start_epoll_notify_worker();
     spawn_alarm_task();
     crate::mm::spawn_reclaimer_task();
@@ -73,6 +77,8 @@ pub fn init_candidates(paths: &[String], init_args: &[String], envs: &[String]) 
 
     ax_alloc::register_page_reclaim_fn(ax_fs_ng::vfs::page_cache_reclaim);
 
+    #[cfg(all(miri, target_os = "none", target_arch = "riscv64"))]
+    ax_println!("StarryOS KMiri: loading init");
     let mut selected = None;
     let root_cred = crate::task::Cred::root();
     for candidate in paths {
@@ -116,6 +122,8 @@ pub fn init_candidates(paths: &[String], init_args: &[String], envs: &[String]) 
     let (uspace, entry_vaddr, ustack_top, auxv, credential_transition) =
         prepared_image.into_parts();
 
+    #[cfg(all(miri, target_os = "none", target_arch = "riscv64"))]
+    ax_println!("StarryOS KMiri: init ELF loaded");
     let uctx = UserContext::new(entry_vaddr.into(), ustack_top, 0);
 
     // PID 1 must really be 1: the init process is the root of the process
@@ -206,6 +214,8 @@ pub fn init_candidates(paths: &[String], init_args: &[String], envs: &[String]) 
     debug_assert!(Arc::ptr_eq(&published_identity, &identity));
     staged_task.with_task(|task| task.as_thread().attach_pid_task(task));
     tty::arm_console_irq();
+    #[cfg(all(miri, target_os = "none", target_arch = "riscv64"))]
+    ax_println!("StarryOS KMiri: activating PID 1");
     let task = staged_task.activate();
 
     // Reap the initial scheduler thread, which may exit while init's peers

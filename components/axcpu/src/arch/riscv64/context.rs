@@ -1,4 +1,7 @@
-#[cfg(all(feature = "context", not(all(miri, target_os = "none"))))]
+#[cfg(any(
+    feature = "fp-simd",
+    all(feature = "context", not(all(miri, target_os = "none")))
+))]
 use core::arch::naked_asm;
 #[cfg(all(feature = "context", not(all(miri, target_os = "none"))))]
 use core::mem::{align_of, offset_of, size_of};

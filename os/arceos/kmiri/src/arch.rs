@@ -3,14 +3,20 @@ use core::sync::atomic::{AtomicPtr, AtomicUsize, Ordering};
 use ax_plat::{impl_plat_interface, mem::*, power::PowerIf};
 
 unsafe extern "Rust" {
+    fn kern_miri_current_cpu() -> usize;
+    fn kern_miri_ipi_send(cpu: usize);
+    #[cfg(feature = "smp")]
+    fn kern_miri_start_cpu(cpu: usize, entry: fn(usize), arg: usize, end: usize, size: usize);
     fn kern_miri_power_off(code: u32) -> !;
     fn kern_miri_register_irq_entry(entry: fn(u32, u32));
     fn kern_miri_timer_set(deadline: u64);
     fn kern_miri_time_now() -> u64;
 }
 
+static CPUS: AtomicUsize = AtomicUsize::new(1);
 static TX: AtomicPtr<u8> = AtomicPtr::new(core::ptr::null_mut());
 static TICKS: AtomicUsize = AtomicUsize::new(0);
+pub static PASSED: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 struct Board;
 struct Output;
 
@@ -22,13 +28,16 @@ pub unsafe fn boot(record: *const u8) {
     // SAFETY: boot information v1 holds a permanent console pointer at word 12.
     unsafe {
         assert_eq!(words.read(), 1);
+        ax_hal::platform::install_boot_record(record);
         TX.store(words.add(12).cast::<*mut u8>().read(), Ordering::Release);
-        assert_eq!(*words.add(2), 1);
+        let count = *words.add(2);
+        assert!((1..=2).contains(&count));
+        CPUS.store(count, Ordering::Release);
         assert_eq!(*words.add(7), 0, "no MMIO devices on this board");
         let region = ax_percpu::PerCpuRegion::new(
             core::ptr::NonNull::new(0x5000000 as *mut u8).unwrap(),
             0x100000,
-            core::num::NonZeroU32::new(1).unwrap(),
+            core::num::NonZeroU32::new(count as u32).unwrap(),
         );
         let layout = ax_percpu::initialize_layout(region).unwrap();
         let area = layout
@@ -45,15 +54,33 @@ pub fn shutdown(code: u32) -> ! {
 
 #[impl_plat_interface]
 impl PowerIf for Board {
+    #[cfg(feature = "smp")]
+    fn cpu_boot(cpu: usize) {
+        fn secondary(cpu: usize) {
+            let area = ax_percpu::area(ax_percpu::CpuIndex::try_from(cpu).unwrap()).unwrap();
+            unsafe { cpu_local::install_cpu_area(area.cpu_area().unwrap()).unwrap() };
+            let (base, size) = ax_hal::platform::boot_stack_bounds(cpu);
+            unsafe {
+                ax_cpu::context::TaskContext::boot(
+                    |id| ax_plat::call_secondary_main(id),
+                    base.as_usize() + size,
+                    size,
+                )
+            }
+        }
+        assert_eq!(cpu, 1);
+        // The short startup trampoline must not share the idle task's stack.
+        unsafe { kern_miri_start_cpu(cpu, secondary, cpu, 0x5a00000, 0x100000) }
+    }
     fn system_off() -> ! {
         // Both the runtime panic path and normal termination power off.
-        shutdown(u32::from(!crate::PASSED.load(Ordering::Acquire)))
+        shutdown(u32::from(!PASSED.load(Ordering::Acquire)))
     }
     fn system_reset() -> ! {
         unimplemented!("board reset")
     }
     fn cpu_num() -> usize {
-        1
+        CPUS.load(Ordering::Acquire)
     }
 }
 #[impl_plat_interface]
@@ -68,7 +95,7 @@ impl MemIf for Board {
         addr.as_usize().into()
     }
     fn cpu_shared_memory_model() -> CpuSharedMemoryModel {
-        CpuSharedMemoryModel::Unsupported
+        CpuSharedMemoryModel::Coherent
     }
     fn stage_one_tlb_domain() -> StageOneTlbDomain {
         StageOneTlbDomain::Unavailable
@@ -82,12 +109,12 @@ impl MemIf for Board {
     }
     fn virtual_address_space() -> Result<VirtualAddressSpaceLayout, VirtualAddressSpaceError> {
         VirtualAddressSpaceLayout::try_new(
-            VirtAddrRange::try_from(0..0x1000).unwrap(),
-            VirtAddrRange::try_from(0x1000..0x40000000).unwrap(),
+            VirtAddrRange::try_from(0..0x40_0000_0000).unwrap(),
+            VirtAddrRange::try_from(0xffff_ffc0_0000_0000..0xffff_ffc0_4000_0000).unwrap(),
         )
     }
     fn user_aspace_needs_kernel_mappings() -> bool {
-        unimplemented!("no userspace")
+        false
     }
     fn dcache_range(_op: DCacheOp, _addr: VirtAddr, _size: usize) {
         unimplemented!("no DMA")
@@ -117,7 +144,7 @@ impl TimeIf for Board {
         SchedulerClockStability::Stable
     }
     fn epochoffset_nanos() -> u64 {
-        unimplemented!("no RTC")
+        0
     }
     fn irq_num() -> IrqId {
         IrqId::new(CPU_LOCAL_IRQ_DOMAIN, HwIrq(0))
@@ -140,6 +167,12 @@ impl TimeIf for Board {
 use ax_plat::{console::*, cpu::CpuTopologyIf, init::InitIf, platform::PlatformInfoIf};
 #[impl_plat_interface]
 impl InitIf for Board {
+    #[cfg(feature = "smp")]
+    fn init_early_secondary(cpu: usize) {
+        unsafe { time::init_scheduler_clock(cpu) }.unwrap();
+    }
+    #[cfg(feature = "smp")]
+    fn init_later_secondary(_cpu: usize) {}
     fn init_early(cpu_id: usize, _arg: usize) {
         // SAFETY: bound CPU, no IRQ or task yet.
         unsafe { time::init_scheduler_clock(cpu_id) }.unwrap();
@@ -158,10 +191,10 @@ impl PlatformInfoIf for Board {
 #[impl_plat_interface]
 impl CpuTopologyIf for Board {
     fn resolve_cpu_index(id: usize) -> Option<usize> {
-        (id == 0).then_some(0)
+        (id < Self::cpu_num()).then_some(id)
     }
     fn cpu_capacity(id: usize) -> Option<u16> {
-        (id == 0).then_some(1024)
+        (id < Self::cpu_num()).then_some(1024)
     }
 }
 #[impl_plat_interface]
@@ -204,21 +237,40 @@ impl ConsoleIf for Output {
     }
 }
 
-static ENABLED: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+static IPIS: [AtomicUsize; 2] = [const { AtomicUsize::new(0) }; 2];
+
+/// Count completed IPI dispatches on the selected hart.
+pub fn ipis(cpu: usize) -> usize {
+    IPIS[cpu].load(Ordering::Acquire)
+}
+
+static ENABLED: [core::sync::atomic::AtomicBool; 2] =
+    [const { core::sync::atomic::AtomicBool::new(false) }; 2];
 fn interrupt(kind: u32, _line: u32) {
-    assert_eq!(kind, 0);
-    assert!(ENABLED.load(Ordering::Acquire));
-    TICKS.fetch_add(1, Ordering::Relaxed);
+    assert!(kind <= 1);
+    if kind == 0 {
+        assert!(ENABLED[unsafe { kern_miri_current_cpu() }].load(Ordering::Acquire));
+        TICKS.fetch_add(1, Ordering::Relaxed);
+    }
     assert!(ax_cpu::trap::dispatch_irq(
-        0,
+        kind as usize,
         ax_cpu::trap::TrapOrigin::Kernel,
         None
     ));
+    if kind == 1 {
+        IPIS[unsafe { kern_miri_current_cpu() }].fetch_add(1, Ordering::Release);
+    }
 }
 #[impl_plat_interface]
 impl IrqIf for Board {
+    #[cfg(feature = "smp")]
+    fn init_secondary_boot_irqs(cpu: usize) -> Result<(), IrqError> {
+        assert_eq!(cpu, unsafe { kern_miri_current_cpu() });
+        time::cancel_oneshot_timer();
+        Ok(())
+    }
     fn prepare(vector: TrapVector) {
-        assert_eq!(vector.0, 0)
+        assert!(vector.0 <= 1)
     }
     fn init_boot_irqs(cpu_id: usize) -> Result<(), IrqError> {
         if cpu_id != 0 {
@@ -228,10 +280,13 @@ impl IrqIf for Board {
         Ok(())
     }
     fn set_enable(irq: IrqId, enabled: bool) -> Result<(), IrqError> {
+        if irq == Self::ipi_irq() {
+            return Ok(());
+        }
         if irq != time::irq_num() {
             return Err(IrqError::InvalidIrq);
         }
-        ENABLED.store(enabled, Ordering::Release);
+        ENABLED[unsafe { kern_miri_current_cpu() }].store(enabled, Ordering::Release);
         if !enabled {
             time::cancel_oneshot_timer()
         }
@@ -244,16 +299,31 @@ impl IrqIf for Board {
         Err(IrqError::InvalidIrq)
     }
     fn handle(vector: TrapVector, origin: IrqOrigin) -> Option<IrqId> {
-        assert_eq!(vector.0, 0);
-        let irq = time::irq_num();
+        assert!(vector.0 <= 1);
+        let irq = if vector.0 == 0 {
+            time::irq_num()
+        } else {
+            Self::ipi_irq()
+        };
         dispatch_irq(irq, origin);
         Some(irq)
     }
-    fn send_ipi(_irq: IrqId, _target: IpiTarget) -> Result<(), IrqError> {
-        Err(IrqError::InvalidCpu)
+    fn send_ipi(irq: IrqId, target: IpiTarget) -> Result<(), IrqError> {
+        if irq != Self::ipi_irq() {
+            return Err(IrqError::InvalidIrq);
+        }
+        let cpu = match target {
+            IpiTarget::Current => unsafe { kern_miri_current_cpu() },
+            IpiTarget::Cpu(id) => id.0,
+        };
+        if cpu >= Self::cpu_num() {
+            return Err(IrqError::InvalidCpu);
+        }
+        unsafe { kern_miri_ipi_send(cpu) };
+        Ok(())
     }
     fn ipi_irq() -> IrqId {
-        unimplemented!("UP board")
+        IrqId::new(CPU_LOCAL_IRQ_DOMAIN, HwIrq(1))
     }
     fn resolve_source(_source: IrqSource) -> Result<IrqId, IrqError> {
         Err(IrqError::InvalidIrq)
@@ -261,6 +331,8 @@ impl IrqIf for Board {
     fn resolve_percpu(line: HwIrq) -> Result<IrqId, IrqError> {
         if line.0 == 0 {
             Ok(time::irq_num())
+        } else if line.0 == 1 {
+            Ok(Self::ipi_irq())
         } else {
             Err(IrqError::InvalidIrq)
         }
@@ -272,9 +344,9 @@ pub fn enter_runtime() -> ! {
         ax_runtime::rust_main(cpu, 0)
     }
     // SAFETY: BootStack is permanently reserved outside the heap and CPU area.
-    unsafe { ax_cpu::context::TaskContext::boot(start, 0x5500000, 0x400000) }
+    let (base, size) = ax_hal::platform::boot_stack_bounds(0);
+    unsafe { ax_cpu::context::TaskContext::boot(start, base.as_usize() + size, size) }
 }
-#[cfg(not(feature = "suite"))]
 pub fn ticks() -> usize {
     TICKS.load(Ordering::Relaxed)
 }

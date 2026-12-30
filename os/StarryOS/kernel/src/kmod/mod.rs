@@ -144,12 +144,18 @@ impl Drop for KmodMemSection {
 
 #[cfg(not(target_arch = "loongarch64"))]
 unsafe extern "C" {
+    #[cfg(miri)]
+    safe static _ekernel: [u8; 0];
+    #[cfg(not(miri))]
     fn _ekernel();
 }
 
 #[cfg(not(target_arch = "loongarch64"))]
 fn alloc_kmod_frames(num_pages: usize) -> StarryResult<VirtAddr> {
     let total = PAGE_SIZE_4K * num_pages;
+    #[cfg(miri)]
+    let kernel_end = _ekernel.as_ptr().addr().align_up_4k();
+    #[cfg(not(miri))]
     let kernel_end = (_ekernel as *const () as usize).align_up_4k();
     // The kernel virtual address space is laid out like this:
     // ┌──────────────────────────────┐
@@ -331,6 +337,10 @@ impl lwprintf_rs::CustomOutPut for StdOut {
 /// Initialize the LKM subsystem. Must be called at kernel start, before
 /// any `sys_init_module(2)` arrives.
 pub fn init_kmod() {
+    // Native modules and their C varargs formatter cannot run in MIR.
+    if cfg!(all(miri, target_os = "none", target_arch = "riscv64")) {
+        return;
+    }
     lwprintf_rs::lwprintf_init::<StdOut>();
     ax_println!("kmod subsystem initialized");
 }

@@ -1124,6 +1124,10 @@ pub fn max_depth() -> usize {
 }
 
 fn current_frame_pointer() -> Option<usize> {
+    // Interpreter contexts have MIR frames, not a native frame chain.
+    if cfg!(all(miri, target_os = "none", target_arch = "riscv64")) {
+        return None;
+    }
     use core::arch::asm;
 
     let fp: usize;

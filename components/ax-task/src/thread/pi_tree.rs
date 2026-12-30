@@ -4,7 +4,7 @@ use alloc::{
     boxed::Box,
     sync::{Arc, Weak},
 };
-use core::{cell::UnsafeCell, cmp::Ordering, fmt, ptr::NonNull};
+use core::{cell::UnsafeCell, cmp::Ordering, fmt};
 
 use crate::{
     sched::SchedulePolicy,
@@ -216,8 +216,10 @@ impl fmt::Debug for PiWaitNodeStorage {
 /// Cached ordered set used for one lock's waiters or one owner's lock tops.
 #[derive(Debug)]
 pub(crate) struct PiWaitTree {
+    // Own the minimum separately for constant-time access without retaining
+    // a pointer through Box moves. The AVL tree contains all remaining nodes.
+    first: PiWaitLink,
     root: PiWaitLink,
-    first: Option<NonNull<PiWaitNode>>,
     len: usize,
 }
 
@@ -235,27 +237,11 @@ impl PiWaitTree {
     }
 
     pub(crate) fn first(&self) -> Option<PiWaitKey> {
-        self.first.map(|first| {
-            // SAFETY: `first` points into one of the boxes owned by `root`.
-            // AVL rotations move boxes, never their allocations, and removal
-            // refreshes this cache before returning the detached box.
-            unsafe { first.as_ref().key }
-        })
+        self.first.as_ref().map(|node| node.key)
     }
 
     pub(crate) fn first_entry(&self) -> Option<(PiWaitKey, PiDonation)> {
-        self.first.map(|first| {
-            // SAFETY: identical ownership contract to `first()`.
-            let first = unsafe { first.as_ref() };
-            (
-                first.key,
-                first
-                    .donation
-                    .as_ref()
-                    .expect("linked PI waiter must retain its donation")
-                    .clone(),
-            )
-        })
+        self.first_entry_excluding(None)
     }
 
     /// Returns the least urgent-key entry other than `excluded` without
@@ -269,7 +255,13 @@ impl PiWaitTree {
         &self,
         excluded: Option<PiWaitKey>,
     ) -> Option<(PiWaitKey, PiDonation)> {
-        let first = find_first_excluding(self.root.as_deref(), excluded)?;
+        let mut first = self.first.as_deref()?;
+        if Some(first.key) == excluded {
+            first = self.root.as_deref()?;
+            while let Some(left) = first.left.as_deref() {
+                first = left;
+            }
+        }
         Some((
             first.key,
             first
@@ -280,8 +272,17 @@ impl PiWaitTree {
         ))
     }
 
+    fn find(&self, key: PiWaitKey) -> Option<&PiWaitNode> {
+        let first = self.first.as_deref()?;
+        match key.cmp(&first.key) {
+            Ordering::Less => None,
+            Ordering::Equal => Some(first),
+            Ordering::Greater => find_node(self.root.as_deref(), key),
+        }
+    }
+
     pub(crate) fn donation(&self, key: PiWaitKey) -> Option<PiDonation> {
-        find_node(self.root.as_deref(), key).map(|node| {
+        self.find(key).map(|node| {
             node.donation
                 .as_ref()
                 .expect("linked PI waiter must retain its donation")
@@ -290,7 +291,7 @@ impl PiWaitTree {
     }
 
     pub(crate) fn contains(&self, key: PiWaitKey) -> bool {
-        find_node(self.root.as_deref(), key).is_some()
+        self.find(key).is_some()
     }
 
     pub(crate) fn insert(
@@ -300,10 +301,15 @@ impl PiWaitTree {
         mut node: Box<PiWaitNode>,
     ) {
         node.reset(key, donation);
-        let node_pointer = NonNull::from(node.as_mut());
-        self.root = insert_node(self.root.take(), node);
-        if self.first().is_none_or(|first| key < first) {
-            self.first = Some(node_pointer);
+        match self.first.as_mut() {
+            None => self.first = Some(node),
+            Some(first) => {
+                assert_ne!(key, first.key, "PI waiter tree key must be unique");
+                if key < first.key {
+                    core::mem::swap(first, &mut node);
+                }
+                self.root = insert_node(self.root.take(), node);
+            }
         }
         self.len = self
             .len
@@ -312,22 +318,25 @@ impl PiWaitTree {
     }
 
     pub(crate) fn remove(&mut self, key: PiWaitKey) -> Option<Box<PiWaitNode>> {
-        let (root, removed) = remove_node(self.root.take(), key);
-        self.root = root;
+        let removed = if self.first() == Some(key) {
+            let old = self.first.take();
+            if let Some(root) = self.root.take() {
+                let (rest, first) = take_min(root);
+                self.root = rest;
+                self.first = Some(first);
+            }
+            old
+        } else {
+            let (root, removed) = remove_node(self.root.take(), key);
+            self.root = root;
+            removed
+        };
         if removed.is_some() {
             self.len -= 1;
-            if self.first() == Some(key) {
-                self.first = find_first(self.root.as_deref()).map(NonNull::from);
-            }
         }
         removed
     }
 }
-
-// SAFETY: cached pointers refer only to heap nodes owned by the same tree.
-// Moving the tree preserves those allocations, and every mutation requires
-// exclusive access through the PI graph transaction.
-unsafe impl Send for PiWaitTree {}
 
 fn link_height(link: &PiWaitLink) -> usize {
     link.as_deref().map_or(0, |node| node.height)
@@ -450,24 +459,6 @@ fn find_node(node: Option<&PiWaitNode>, key: PiWaitKey) -> Option<&PiWaitNode> {
     }
 }
 
-fn find_first(node: Option<&PiWaitNode>) -> Option<&PiWaitNode> {
-    let mut current = node?;
-    while let Some(left) = current.left.as_deref() {
-        current = left;
-    }
-    Some(current)
-}
-
-fn find_first_excluding(
-    node: Option<&PiWaitNode>,
-    excluded: Option<PiWaitKey>,
-) -> Option<&PiWaitNode> {
-    let node = node?;
-    find_first_excluding(node.left.as_deref(), excluded)
-        .or_else(|| (Some(node.key) != excluded).then_some(node))
-        .or_else(|| find_first_excluding(node.right.as_deref(), excluded))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -486,6 +477,34 @@ mod tests {
             root_core: Weak::new(),
         }
         .with_wait_generation(generation)
+    }
+
+    #[test]
+    fn waiter_tree_promotes_the_next_donation_after_rotations() {
+        let key = |seq| {
+            PiWaitKey::new(
+                SchedulingUrgency::new(3, 0),
+                seq,
+                ThreadId::from_parts(2, 0),
+            )
+        };
+        let mut tree = PiWaitTree::new();
+        for seq in [3, 1, 2, 4, 5, 6] {
+            tree.insert(key(seq), donation(seq), PiWaitNode::empty().unwrap());
+        }
+        assert!(tree.remove(key(4)).is_some());
+        assert!(!tree.contains(key(4)));
+        for seq in [1, 2, 3, 5, 6] {
+            assert_eq!(tree.first(), Some(key(seq)));
+            assert_eq!(
+                tree.donation(key(seq)).unwrap().wait_generation(),
+                Some(seq)
+            );
+            let next = tree.first_entry_excluding(Some(key(seq)));
+            assert!(tree.remove(key(seq)).is_some());
+            assert_eq!(tree.first(), next.map(|(key, _)| key));
+        }
+        assert!(tree.first_entry().is_none());
     }
 
     #[test]

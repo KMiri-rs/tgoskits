@@ -30,6 +30,9 @@ impl DebugOps for DynamicDebugOps {
 #[macro_export]
 macro_rules! debug {
     ($fmt:literal $(, $arg:expr)* $(,)?) => {{
+        #[cfg(all(miri, target_os = "none", target_arch = "riscv64"))]
+        ax_log::debug!($fmt $(, $arg)*);
+        #[cfg(not(all(miri, target_os = "none", target_arch = "riscv64")))]
         ddebug::pr_debug!($crate::dyn_debug::DynamicDebugOps, $fmt $(, $arg)*);
     }};
 }
@@ -44,6 +47,9 @@ macro_rules! debug {
 #[macro_export]
 macro_rules! debug_fn {
     ($fmt:literal $(, $arg:expr)* $(,)?) => {{
+        #[cfg(all(miri, target_os = "none", target_arch = "riscv64"))]
+        ax_log::debug!($fmt $(, $arg)*);
+        #[cfg(not(all(miri, target_os = "none", target_arch = "riscv64")))]
         ddebug::pr_debug_fn!($crate::dyn_debug::DynamicDebugOps, $fmt $(, $arg)*);
     }};
 }

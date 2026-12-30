@@ -309,7 +309,9 @@ impl FenceCallbackRegistration {
         })
         .map_err(|_| -ENOMEM)?;
         let callback_owner = Arc::into_raw(Arc::clone(&waiter));
-        let callback = waiter.callback.get();
+        // The callback reconstructs the retained Arc. Preserve its allocation
+        // provenance across the first-field cast, including the Arc header.
+        let callback = callback_owner.cast_mut().cast::<DmaFenceCb>();
         // SAFETY: `fence.0` is a valid DmaFence; `callback` is a valid pointer to waiter.callback;
         // `fence_waiter_callback` is an extern C callback expecting a FenceWaiter.
         let result = unsafe {
@@ -343,7 +345,7 @@ impl Drop for FenceCallbackRegistration {
         if unsafe {
             crate::compat::drm::sync::dma_fence::dma_fence_remove_callback(
                 self.fence.0,
-                self.waiter.callback.get(),
+                self.callback_owner.cast_mut().cast(),
             )
         } {
             // SAFETY: Successful removal leaves this reference with the registration.

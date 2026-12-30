@@ -154,3 +154,14 @@ mod tests {
         assert_eq!(options.argv, ["second", "third"]);
     }
 }
+
+#[cfg(all(miri, target_os = "none", target_arch = "riscv64"))]
+#[unsafe(no_mangle)]
+fn miri_start(argc: isize, argv: *const *const u8) -> isize {
+    use arceos_kmiri::arch;
+    // SAFETY: KMiri appends its permanent boot record after argv.
+    unsafe {
+        arch::boot(*argv.add(argc as usize + 1));
+    }
+    arch::enter_runtime()
+}

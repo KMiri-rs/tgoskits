@@ -1047,11 +1047,16 @@ pub(super) fn prepare_runtime_address_space_switch<'pin, 'cpu>(
             // their user-to-user same-mm switch is likewise a pure no-op.
             // AArch64 is excluded because its lazy path installs the reserved
             // lower root and must restore TTBR0 on the following user switch.
-            debug_assert!(!previous_selected.is_none());
-            debug_assert!(
-                runtime_address_space(previous_selected)
-                    .is_ok_and(|selected| same_logical_address_space(previous, selected))
-            );
+            // A kernel thread has no selected mm, but may retain this
+            // CPU's loaded mm lazily until the next user task resumes.
+            if previous_selected.is_none() {
+                debug_assert!(ACTIVE_MM_IS_LAZY.read_current(pin));
+            } else {
+                debug_assert!(
+                    runtime_address_space(previous_selected)
+                        .is_ok_and(|selected| same_logical_address_space(previous, selected))
+                );
+            }
             debug_assert_ne!(previous.active_leases.load(Ordering::Acquire), 0);
             debug_assert!(
                 previous.cpu_state.active_mask() & AddressSpaceCpuState::cpu_bit(cpu_id) != 0
@@ -1234,14 +1239,16 @@ pub(super) fn release_current_active_address_space() {
 }
 
 pub(super) fn destroy_runtime_address_space(
-    address_space: AddressSpaceHandle,
+    handle: AddressSpaceHandle,
 ) -> AddressSpaceDestroyOutcome {
-    let address_space = runtime_address_space(address_space)
+    let address_space = runtime_address_space(handle)
         .unwrap_or_else(|_| panic!("address-space destruction received an invalid owning handle"));
     if address_space.active_leases.load(Ordering::Acquire) != 0 {
         return AddressSpaceDestroyOutcome::Active;
     }
-    let raw = address_space as *const RuntimeAddressSpace as *mut RuntimeAddressSpace;
+    // Recover the provenance exposed by Box::into_raw at creation. The shared
+    // borrow used to check leases cannot authorize dropping the whole box.
+    let raw = ptr::with_exposed_provenance_mut::<RuntimeAddressSpace>(handle.into_raw());
     // SAFETY: the caller owns the unique AddressSpaceToken destruction right,
     // and the zero active count proves no CPU retains a borrowed pointer.
     drop(unsafe { Box::from_raw(raw) });

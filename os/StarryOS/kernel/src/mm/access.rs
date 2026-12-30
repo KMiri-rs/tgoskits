@@ -14,8 +14,8 @@ use ax_runtime::hal::{
     cpu::{
         trap::PageFaultFlags,
         user::{
-            UserAccessError, UserAccessType, UserAtomicError, UserAtomicU32Op, user_atomic_u32,
-            user_cmpxchg_u32, user_copy, user_read_u32,
+            UserAccessError, UserAccessType, UserAtomicError, UserAtomicU32Op, copy_from_user,
+            copy_to_user, user_atomic_u32, user_cmpxchg_u32, user_read_u32,
         },
     },
     paging::MappingFlags,
@@ -210,7 +210,7 @@ impl UserAccess<Faultable> {
         // SAFETY: the checked range is user memory, the kernel buffer is valid
         // for its declared length, and the exception table resolves faults.
         let failed_at = access_user_memory(task, || unsafe {
-            user_copy(
+            copy_from_user(
                 dst.as_mut_ptr().cast(),
                 self.range.start.as_usize() as *const u8,
                 dst.len(),
@@ -236,7 +236,7 @@ impl UserAccess<Faultable> {
         // SAFETY: the checked range is user memory, the kernel buffer is valid
         // for its declared length, and the exception table resolves faults.
         let failed_at = access_user_memory(task, || unsafe {
-            user_copy(
+            copy_to_user(
                 self.range.start.as_usize() as *mut u8,
                 src.as_ptr(),
                 src.len(),
@@ -1018,7 +1018,7 @@ unsafe impl VmIo for NoFaultUserReader {
         // SAFETY: the checked range is user memory, the kernel buffer is valid
         // for its declared length, and the exception table resolves faults.
         let failed_at = unsafe {
-            user_copy(
+            copy_from_user(
                 buf.as_mut_ptr().cast(),
                 range.start.as_usize() as *const u8,
                 buf.len(),
@@ -1139,6 +1139,12 @@ where
     // The alias is mapped and removed in task context, because both may
     // allocate and wait for TLB shootdown acknowledgements, which CPUs parked
     // by stop_machine with IRQs disabled can never send.
+    // Without hardware paging a pointer into one frame cannot span
+    // distinct physical allocations. Reject this before creating an alias.
+    #[cfg(all(miri, target_os = "none", target_arch = "riscv64"))]
+    if aligned_length != PAGE_SIZE_4K {
+        return Err(StarryError::Unsupported);
+    }
     let alias = map_kernel_text_alias(aligned_addr, aligned_length)?;
 
     // LoongArch64 kernel text may execute from the 0x9000... DMW direct-map
@@ -1153,6 +1159,16 @@ where
     let target = match alias {
         Some(alias) => alias + addr.align_offset_4k(),
         None => addr,
+    };
+    // KMiri executes without hardware paging. Walk the actual writable
+    // alias before entering stop_machine, while its mapping is pinned.
+    #[cfg(all(miri, target_os = "none", target_arch = "riscv64"))]
+    let target = {
+        let aspace = ax_mm::kernel_aspace().lock();
+        let flags = aspace.mapping_attributes(target).unwrap().0;
+        assert!(flags.contains(MappingFlags::WRITE) && !flags.contains(MappingFlags::EXECUTE));
+        let phys = aspace.translate(target).unwrap();
+        ax_hal::mem::phys_to_virt(phys)
     };
     crate::stop_machine::stop_machine(
         move || {
@@ -1304,17 +1320,42 @@ mod tests {
     }
 
     #[cfg(all(test, axtest))]
-    #[inline(never)]
-    fn kernel_text_patch_target() -> usize {
-        core::hint::black_box(0x5a5a)
-    }
+    include!("text_target.rs");
 
     #[cfg(all(test, axtest))]
     #[axtest::axtest]
     fn kernel_text_patch_leaves_the_text_mapping_unchanged() {
         // A block mapping split by break-before-make is briefly absent for
         // every CPU, so patching must not reshape the mapping it executes from.
+        #[cfg(not(all(miri, target_os = "none", target_arch = "riscv64")))]
         let target = VirtAddr::from(kernel_text_patch_target as *const () as usize);
+        // A MIR function pointer is not readable code. Load the native
+        // version of the same target into a real RX kernel mapping.
+        #[cfg(all(miri, target_os = "none", target_arch = "riscv64"))]
+        let (target, frame, image) = {
+            let image = ax_fs_ng::vfs::current_fs_context()
+                .lock()
+                .read("/target.bin")
+                .unwrap();
+            assert!((4..=PAGE_SIZE_4K).contains(&image.len()));
+            let frame = crate::mm::aspace::alloc_frame(true, PAGE_SIZE_4K).unwrap();
+            // SAFETY: this fresh frame is exclusively owned until mapped.
+            unsafe {
+                ptr::copy_nonoverlapping(
+                    image.as_ptr(),
+                    ax_hal::mem::phys_to_virt(frame).as_mut_ptr(),
+                    image.len(),
+                )
+            };
+            let hint = ax_mm::kernel_aspace().lock().base();
+            let target = ax_runtime::kernel_mapping::map_kernel_pages(
+                hint,
+                &[frame],
+                MappingFlags::READ | MappingFlags::EXECUTE,
+            )
+            .unwrap();
+            (target, frame, image)
+        };
         let mapping = || {
             ax_mm::kernel_aspace()
                 .lock()
@@ -1323,8 +1364,36 @@ mod tests {
         };
         let before = mapping();
         let mut original = [0u8; 4];
+        #[cfg(all(miri, target_os = "none", target_arch = "riscv64"))]
+        {
+            assert!(
+                before
+                    .0
+                    .contains(MappingFlags::READ | MappingFlags::EXECUTE)
+            );
+            assert!(!before.0.contains(MappingFlags::WRITE));
+            ax_mm::kernel_aspace()
+                .lock()
+                .read(target, &mut original)
+                .unwrap();
+            assert_eq!(original, image[..4]);
+            // The native test writes the same bytes. First prove the
+            // isolated image really sees writes through the temporary alias.
+            let changed = original.map(|byte| !byte);
+            write_kernel_text(target, &changed).unwrap();
+            let mut observed = [0; 4];
+            ax_mm::kernel_aspace()
+                .lock()
+                .read(target, &mut observed)
+                .unwrap();
+            assert_eq!(observed, changed);
+            assert_eq!(mapping(), before);
+        }
+        #[cfg(not(all(miri, target_os = "none", target_arch = "riscv64")))]
         // SAFETY: the target is a mapped, readable function in kernel text.
-        unsafe { ptr::copy_nonoverlapping(target.as_ptr(), original.as_mut_ptr(), 4) };
+        unsafe {
+            ptr::copy_nonoverlapping(target.as_ptr(), original.as_mut_ptr(), 4)
+        };
 
         write_kernel_text(target, &original).unwrap();
 
@@ -1334,6 +1403,22 @@ mod tests {
             "patching kernel text changed the mapping of the patched page"
         );
         assert_eq!(kernel_text_patch_target(), 0x5a5a);
+        #[cfg(all(miri, target_os = "none", target_arch = "riscv64"))]
+        {
+            let mut after = alloc::vec![0; image.len()];
+            ax_mm::kernel_aspace()
+                .lock()
+                .read(target, &mut after)
+                .unwrap();
+            assert_eq!(after, image);
+            axtest::axtest_println!("KMIRI_TEXT rx_bytes={} alias_write_restored", image.len());
+            assert_eq!(
+                ax_mm::kernel_aspace().lock().translate(target).unwrap(),
+                frame
+            );
+            ax_runtime::kernel_mapping::unmap_kernel_range(target, PAGE_SIZE_4K).unwrap();
+            crate::mm::aspace::dealloc_frame(frame, PAGE_SIZE_4K);
+        }
     }
 
     #[cfg(all(test, axtest))]

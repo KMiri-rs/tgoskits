@@ -3,7 +3,8 @@ use core::sync::atomic::{AtomicUsize, Ordering};
 
 use super::{KernelTlsBase, TaskAnchor};
 use crate::TaskLocalState;
-static BOOT: AtomicUsize = AtomicUsize::new(usize::MAX);
+static CURRENT: [AtomicUsize; 2] = [const { AtomicUsize::new(usize::MAX) }; 2];
+static BOOT: [AtomicUsize; 2] = [const { AtomicUsize::new(usize::MAX) }; 2];
 
 unsafe extern "Rust" {
     fn kern_miri_context_create(f: fn(usize), arg: usize, end: usize, size: usize) -> usize;
@@ -13,10 +14,17 @@ unsafe extern "Rust" {
 /// Saved task identity; the interpreter retains the execution frames.
 #[derive(Debug, Default)]
 pub struct TaskContext {
+    /// User FP state stored by the runtime across interpreter contexts.
+    #[cfg(feature = "fp-simd")]
+    pub fp_state: crate::registers::FpState,
     id: usize,
     local: TaskLocalState,
 }
 impl TaskContext {
+    #[cfg(feature = "uspace")]
+    pub(crate) fn current_id() -> usize {
+        CURRENT[hart()].load(Ordering::Acquire)
+    }
     /// No synthetic stack frame is required.
     pub const INITIAL_STACK_SIZE: usize = 0;
     /// Install a resumable bootstrap task. The interpreter entry itself
@@ -25,15 +33,15 @@ impl TaskContext {
     /// # Safety
     /// The caller owns the exclusive permanent boot stack, before IRQ enable.
     pub unsafe fn boot(entry: fn(usize), top: usize, size: usize) -> ! {
-        let id = unsafe { kern_miri_context_create(entry, 0, top, size) };
-        assert_eq!(BOOT.swap(id, Ordering::Release), usize::MAX);
+        let id = unsafe { kern_miri_context_create(entry, hart(), top, size) };
+        assert_eq!(BOOT[hart()].swap(id, Ordering::Release), usize::MAX);
         unsafe { Self::resume(id) };
         unreachable!("boot task returned without shutdown")
     }
     /// The initial task already runs on the board-provided stack.
     pub fn new() -> Self {
         Self {
-            id: BOOT.load(Ordering::Acquire),
+            id: BOOT[hart()].load(Ordering::Acquire),
             ..Self::default()
         }
     }
@@ -81,6 +89,14 @@ impl TaskContext {
     /// # Safety
     /// The scheduler must own the switch and retain both stacks.
     pub unsafe fn resume(id: usize) {
+        CURRENT[hart()].store(id, Ordering::Release);
         unsafe { kern_miri_context_switch(id) }
     }
+}
+
+fn hart() -> usize {
+    unsafe extern "Rust" {
+        fn kern_miri_current_cpu() -> usize;
+    }
+    unsafe { kern_miri_current_cpu() }
 }

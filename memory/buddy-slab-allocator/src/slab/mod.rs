@@ -138,12 +138,11 @@ pub trait SlabTrait: Sync {
     }
 
     /// Free an object on the remote CPU path.
-    fn dealloc_remote(&self, ptr: NonNull<u8>) {
+    fn dealloc_remote(&self, ptr: NonNull<u8>, layout: Layout) {
         let owner_cpu = u16::try_from(self.cpu_id()).expect("CPU id exceeds slab owner range");
-        let queued = unsafe { SlabPageHeader::queue_remote_free(ptr, owner_cpu, self.page_size()) };
-        if let Some(size_class) = queued
-            && let Some(hint) = self.remote_free_hint()
-        {
+        let size_class =
+            unsafe { SlabPageHeader::remote_free_object(ptr, layout, owner_cpu, self.page_size()) };
+        if let Some(hint) = self.remote_free_hint() {
             hint.mark(size_class);
         }
     }
@@ -182,7 +181,7 @@ pub trait SlabPoolTrait: Sync {
                 }
             }
         } else {
-            self.owner_slab(owner_cpu).dealloc_remote(ptr);
+            self.owner_slab(owner_cpu).dealloc_remote(ptr, layout);
             SlabPoolDeallocResult::RemoteQueued
         }
     }
@@ -271,12 +270,10 @@ impl<const PAGE_SIZE: usize> PerCpuSlab<PAGE_SIZE> {
     }
 
     /// Queue an object onto this slab's remote-free list.
-    pub fn dealloc_remote(&self, ptr: NonNull<u8>) {
-        if let Some(size_class) =
-            unsafe { SlabPageHeader::queue_remote_free(ptr, self.cpu_id, PAGE_SIZE) }
-        {
-            self.remote_hint.mark(size_class);
-        }
+    pub fn dealloc_remote(&self, ptr: NonNull<u8>, layout: Layout) {
+        let size_class =
+            unsafe { SlabPageHeader::remote_free_object(ptr, layout, self.cpu_id, PAGE_SIZE) };
+        self.remote_hint.mark(size_class);
     }
 }
 

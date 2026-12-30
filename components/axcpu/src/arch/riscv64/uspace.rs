@@ -10,15 +10,15 @@ pub use riscv::interrupt::supervisor::Exception;
 #[cfg(feature = "fp-simd")]
 use riscv::register::sstatus::FS;
 use riscv::{
-    interrupt::{
-        Trap,
-        supervisor::{Exception as E, Interrupt as I},
-    },
-    register::{
-        scause,
-        sstatus::{Sstatus, XLEN},
-        stval,
-    },
+    interrupt::supervisor::Exception as E,
+    register::sstatus::{Sstatus, XLEN},
+};
+#[cfg(all(miri, target_os = "none"))]
+pub(crate) mod kmiri;
+#[cfg(not(all(miri, target_os = "none")))]
+use riscv::{
+    interrupt::{Trap, supervisor::Interrupt as I},
+    register::{scause, stval},
 };
 
 pub use crate::uspace_common::{ExceptionKind, ExceptionSyndrome, ReturnReason};
@@ -127,54 +127,61 @@ impl UserContext {
     /// must describe an interruptible user-mode return. No code may run between
     /// those validations and this call.
     pub unsafe fn run_unchecked(&mut self) -> ReturnReason {
+        #[cfg(not(all(miri, target_os = "none")))]
         unsafe extern "C" {
             fn enter_user(uctx: &mut UserContext);
         }
 
         // Refresh all instruction caches before entering the user program space to resolve user program errors
-        riscv::asm::fence_i();
+        crate::asm::flush_icache_all();
 
         assert!(
-            !crate::asm::irqs_enabled(),
+            !crate::interrupt::irqs_enabled(),
             "raw user entry requires the prepared IRQ-off boundary"
         );
         assert!(
             self.has_interruptible_user_return_mode(),
             "raw user entry requires an interruptible user-mode register image"
         );
-        unsafe { enter_user(self) };
+        #[cfg(all(miri, target_os = "none"))]
+        let ret = self.kmiri_enter();
+        #[cfg(not(all(miri, target_os = "none")))]
+        let ret = {
+            unsafe { enter_user(self) };
 
-        let scause = scause::read();
-        let ret = if let Ok(cause) = scause.cause().try_into::<I, E>() {
-            let stval = stval::read();
-            match cause {
-                Trap::Interrupt(_) => {
-                    crate::trap::dispatch_irq(
-                        scause.bits(),
-                        crate::trap::TrapOrigin::User,
-                        Some(self.0.interrupted_context()),
-                    );
-                    ReturnReason::Interrupt
+            let scause = scause::read();
+            if let Ok(cause) = scause.cause().try_into::<I, E>() {
+                let stval = stval::read();
+                match cause {
+                    Trap::Interrupt(_) => {
+                        crate::trap::dispatch_irq(
+                            scause.bits(),
+                            crate::trap::TrapOrigin::User,
+                            Some(self.0.interrupted_context()),
+                        );
+                        ReturnReason::Interrupt
+                    }
+                    Trap::Exception(E::UserEnvCall) => {
+                        self.sepc += 4;
+                        ReturnReason::Syscall
+                    }
+                    Trap::Exception(E::LoadPageFault) => ReturnReason::PageFault(
+                        va!(stval),
+                        PageFaultFlags::READ | PageFaultFlags::USER,
+                    ),
+                    Trap::Exception(E::StorePageFault) => ReturnReason::PageFault(
+                        va!(stval),
+                        PageFaultFlags::WRITE | PageFaultFlags::USER,
+                    ),
+                    Trap::Exception(E::InstructionPageFault) => ReturnReason::PageFault(
+                        va!(stval),
+                        PageFaultFlags::EXECUTE | PageFaultFlags::USER,
+                    ),
+                    Trap::Exception(e) => ReturnReason::Exception(ExceptionInfo { e, stval }),
                 }
-                Trap::Exception(E::UserEnvCall) => {
-                    self.sepc += 4;
-                    ReturnReason::Syscall
-                }
-                Trap::Exception(E::LoadPageFault) => {
-                    ReturnReason::PageFault(va!(stval), PageFaultFlags::READ | PageFaultFlags::USER)
-                }
-                Trap::Exception(E::StorePageFault) => ReturnReason::PageFault(
-                    va!(stval),
-                    PageFaultFlags::WRITE | PageFaultFlags::USER,
-                ),
-                Trap::Exception(E::InstructionPageFault) => ReturnReason::PageFault(
-                    va!(stval),
-                    PageFaultFlags::EXECUTE | PageFaultFlags::USER,
-                ),
-                Trap::Exception(e) => ReturnReason::Exception(ExceptionInfo { e, stval }),
+            } else {
+                ReturnReason::Unknown
             }
-        } else {
-            ReturnReason::Unknown
         };
 
         crate::asm::enable_irqs();
